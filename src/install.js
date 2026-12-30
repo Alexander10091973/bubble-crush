@@ -1,6 +1,6 @@
 // App installieren und aktualisieren. Die Webseite bietet auf Android die APK aus downloads/ an,
 // die App fragt dieselbe Seite nach der neuesten Version. android/build.sh legt die APK dort ab.
-export const APP_VERSION = '2.13.0'; // gleich wie in package.json, ein Test prüft das
+export const APP_VERSION = '2.13.1'; // gleich wie in package.json, ein Test prüft das
 const SITE = 'https://alexander10091973.github.io/bubble-crush/';
 const APP_HOST = 'bubblecrush.invalid'; // Adresse der Spieldateien in der APK, siehe MainActivity
 
@@ -9,6 +9,17 @@ export function platform({ hostname = '', ua = '', touch = 0 } = {}) {
   if (hostname === APP_HOST) return 'app';
   // Android mit „Desktop-Website“ meldet sich als Linux mit Touchscreen
   return /Android/.test(ua) || (/Linux/.test(ua) && touch > 0) ? 'android' : null;
+}
+
+/**
+ * Der Samsung-Browser bietet die Installation zwar an, seine App-Pakete blockiert Android ab Version 14 aber oft
+ * oder verwirft sie stillschweigend (github.com/SamsungInternet/support/issues/123). Dort geht es über Chrome.
+ */
+export const isSamsung = (ua) => /SamsungBrowser/.test(ua);
+/** Link, der das Spiel in Chrome öffnet und dort gleich das Installieren zeigt. world: erreichte Welt, sie geht mit hinüber. */
+export function chromeLink(world = 0) {
+  const page = `${SITE}?install=${world}`;
+  return `${page.replace(/^https/, 'intent')}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(page)};end`;
 }
 
 /** Ist Version a neuer als b? */

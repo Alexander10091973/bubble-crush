@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { APP_VERSION, apkUrl, findUpdate, isNewer, platform } from '../src/install.js';
+import { APP_VERSION, apkUrl, chromeLink, isSamsung, findUpdate, isNewer, platform } from '../src/install.js';
 
 const answer = (version) => async () => ({ json: async () => ({ version }) });
 
@@ -25,4 +25,10 @@ test('Updates: nur neuere Versionen, ohne Netz kein Fehler', async () => {
   assert.equal(await findUpdate(answer(APP_VERSION)), null);
   assert.equal(await findUpdate(answer('<b>9</b>')), null);
   assert.equal(await findUpdate(async () => { throw new Error('offline'); }), null);
+});
+
+test('Im Samsung-Browser führt der Weg über Chrome und nimmt die erreichte Welt mit', () => {
+  assert.ok(isSamsung('Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/28.0 Chrome/130.0.0.0 Mobile Safari/537.36'));
+  assert.ok(!isSamsung('Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36'));
+  assert.match(chromeLink(3), /^intent:\/\/alexander10091973\.github\.io\/bubble-crush\/\?install=3#Intent;scheme=https;package=com\.android\.chrome;/);
 });

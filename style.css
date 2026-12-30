@@ -46,6 +46,7 @@ input[type=checkbox]{width:24px;height:24px;accent-color:#8a4dff}input[type=rang
 @media(max-height:430px){.card{width:min(100%,600px);padding:14px 22px}.note{margin-bottom:4px}ol{margin-bottom:4px;font-size:15px}label{min-height:38px}#keys{margin-bottom:4px}.row{margin-top:8px}}
 #title h1{user-select:none;-webkit-user-select:none;touch-action:manipulation}
 #top .field,#duo .field{display:flex;gap:10px}#top .field button,#duo .field button{padding:0 20px;flex:none}
+#viaChrome .note{margin-top:14px}details{margin:12px 0}summary{font-weight:800;padding:8px 0;cursor:pointer}
 #duoHow{list-style:none;margin:0 0 12px;padding:0}#duoHow li{margin:8px 0}#duoHow b{display:block}
 #duoCode{font:400 54px/1 "Lilita One",Nunito,sans-serif;letter-spacing:.12em;text-align:center;margin:10px 0 14px;user-select:text;-webkit-user-select:text}#duoIn{font-size:26px;letter-spacing:.12em}
 #pal{display:flex;align-items:center;gap:4px;font-size:14px}#pal svg{width:16px;height:16px}#hud.top #pal{grid-area:2/3;justify-self:end;font-size:13px;line-height:1.2}#hud.top[data-duo] #round{grid-area:1/3}

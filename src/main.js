@@ -14,7 +14,7 @@ import * as online from './online.js';
 import { LANGS, current, num, pickLang, setLang, t, translatePage } from './lang.js';
 import { createHost, createGuest } from './duo.js';
 import { createLink, canLink, cleanCode, CODE_LENGTH } from './link.js';
-import { platform, findUpdate, apkUrl, APP_VERSION } from './install.js';
+import { platform, findUpdate, apkUrl, isSamsung, chromeLink, APP_VERSION } from './install.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage'), ctx = stage.getContext('2d', { alpha: false });
@@ -632,18 +632,34 @@ function frame(now) {
 /* ---- Als App installieren und offline spielen; nur auf der eigenen Webseite möglich ---- */
 const where = platform({ hostname: location.hostname, ua: navigator.userAgent, touch: navigator.maxTouchPoints });
 const page = window.top === window && !window.claude; // eigene Webseite oder APK, nicht eingebettet
-let offer = null;
-addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); offer = e; $('install').hidden = $('pwa').hidden = false; });
-addEventListener('appinstalled', () => { $('pwa').hidden = true; if (where !== 'android') $('install').hidden = true; });
-const promptPwa = () => { offer?.prompt(); offer = null; $('pwa').hidden = true; };
-$('pwa').onclick = promptPwa;
-$('install').onclick = () => {
-  if (where) $('apk').hidden = false; // Android und App: erst die Anleitung zur APK
-  else { promptPwa(); $('install').hidden = true; }
+let offer = null; // Angebot des Browsers, das Spiel als Web-App einzurichten
+/** Der beste Weg steht oben: Update als APK, bei Samsung über Chrome, sonst direkt über den Browser. */
+function showInstall() {
+  const samsung = where === 'android' && isSamsung(navigator.userAgent), direct = !samsung && !!offer;
+  $('viaChrome').hidden = !samsung; $('viaPrompt').hidden = !direct; $('viaMenu').hidden = where !== 'android' || samsung || direct;
+  $('toChrome').href = chromeLink(reachedWorld());
+  $('viaFile').hidden = !where; $('viaFile').open = where === 'app';
+  $('viaFile').querySelector('summary').hidden = where === 'app';
+  $('apk').hidden = false;
+}
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); offer = e; $('install').hidden = false; if (!$('apk').hidden) showInstall(); });
+addEventListener('appinstalled', () => { offer = null; $('install').hidden = $('apk').hidden = true; });
+$('pwa').onclick = async () => {
+  const e = offer; offer = null; // jedes Angebot gilt nur einmal
+  try { await e.prompt(); if ((await e.userChoice).outcome === 'accepted') { $('apk').hidden = $('install').hidden = true; return; } } catch { /* dann über das Menü oder die Datei */ }
+  showInstall();
 };
+$('install').onclick = showInstall;
 $('closeApk').onclick = () => { $('apk').hidden = true; };
 $('getApk').href = apkUrl();
 if (page && where === 'android' && !matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) $('install').hidden = false;
+let invited = false;
+const sent = new URLSearchParams(location.search).get('install'); // aus dem Samsung-Browser hierher geschickt
+if (page && sent !== null) {
+  if (/^[0-4]$/.test(sent)) reach(sent * PER_WORLD);
+  history.replaceState(null, '', location.pathname);
+  invited = where === 'android' && !$('install').hidden;
+}
 if (where === 'app') findUpdate().then((v) => {
   if (!v) return;
   update = v; updateText();
@@ -668,7 +684,7 @@ const hot = window.claude?.hot;
 function boot(saved) {
   speak();
   if (saved?.running && saved.game?.v === VERSION) { game = saved.game; design = !!saved.design; back = 'play'; openPause(); back = 'play'; $('leave').hidden = false; $('restart').hidden = !design; $('kept').hidden = design; $('designBox').hidden = !design; pauseText(); }
-  else setMode('title');
+  else { setMode('title'); if (invited) showInstall(); }
   requestAnimationFrame((t) => { last = t; frame(t); });
 }
 hot?.snapshot?.(() => ({ game, design, running: mode === 'play' || (mode === 'pause' && back === 'play') }));

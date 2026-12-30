@@ -80,13 +80,27 @@
 <div class="panel" id="apk" hidden>
   <div class="card">
     <h2 id="apkHead">Als App installieren</h2>
-    <ol>
-      <li>Lade die Android-App herunter.</li>
-      <li>Öffne die Datei bubble-crush.apk aus den Downloads.</li>
-      <li>Fragt Android nach, erlaube deinem Browser das Installieren und tippe auf Installieren.</li>
-    </ol>
-    <p id="apkNote" class="note">Die App läuft auch ohne Internet. Dein Fortschritt aus dem Browser wird nicht übernommen.</p>
-    <div class="row"><a id="getApk" class="main">App herunterladen</a><button id="pwa" hidden>Ohne Download zum Startbildschirm</button><button id="closeApk">Zurück</button></div>
+    <div id="viaChrome" hidden>
+      <p>Der Samsung-Browser kann Web-Apps zurzeit oft nicht installieren: Android blockiert sie, oder es passiert einfach nichts. Mit Chrome klappt es.</p>
+      <div class="row"><a id="toChrome" class="main">In Chrome installieren</a></div>
+      <p class="note">Deine Startpunkte kommen mit. Ein angefangenes Spiel und dein Name in der Bestenliste bleiben in diesem Browser.</p>
+    </div>
+    <div id="viaPrompt" hidden>
+      <p>Das Spiel bekommt ein Symbol auf dem Startbildschirm. Dein Fortschritt bleibt erhalten.</p>
+      <div class="row"><button id="pwa" class="main">Direkt installieren</button></div>
+    </div>
+    <p id="viaMenu" hidden>Im Menü deines Browsers steht „App installieren“ oder „Zum Startbildschirm hinzufügen“.</p>
+    <details id="viaFile">
+      <summary>Oder als APK-Datei laden</summary>
+      <ol>
+        <li>Lade die Android-App herunter.</li>
+        <li>Öffne die Datei bubble-crush.apk aus den Downloads.</li>
+        <li>Fragt Android nach, erlaube deinem Browser das Installieren und tippe auf Installieren.</li>
+      </ol>
+      <p id="apkNote" class="note">Die App läuft auch ohne Internet. Dein Fortschritt aus dem Browser wird nicht übernommen.</p>
+      <div class="row"><a id="getApk" class="main" download="bubble-crush.apk">App herunterladen</a></div>
+    </details>
+    <div class="row"><button id="closeApk">Zurück</button></div>
   </div>
 </div>
 <div class="panel" id="top" hidden>

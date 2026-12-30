@@ -41,8 +41,12 @@ export const KO = {
   'Öffne die Datei bubble-crush.apk aus den Downloads.': '다운로드 폴더에서 bubble-crush.apk 파일을 여세요.',
   'Fragt Android nach, erlaube deinem Browser das Installieren und tippe auf Installieren.': '안드로이드가 물어보면 브라우저의 앱 설치를 허용하고 설치를 누르세요.',
   'Die App läuft auch ohne Internet. Dein Fortschritt aus dem Browser wird nicht übernommen.': '앱은 인터넷 없이도 돼요. 브라우저에서 하던 진행 상황은 옮겨지지 않아요.',
-  'App herunterladen': '앱 내려받기', 'Ohne Download zum Startbildschirm': '내려받지 않고 홈 화면에 추가', 'Zurück': '뒤로',
+  'App herunterladen': '앱 내려받기', 'Zurück': '뒤로',
   'Update auf {0}': '{0} 버전으로 업데이트', 'Dein Fortschritt bleibt erhalten.': '진행 상황은 그대로 남아요.',
+  'Der Samsung-Browser kann Web-Apps zurzeit oft nicht installieren: Android blockiert sie, oder es passiert einfach nichts. Mit Chrome klappt es.': '삼성 인터넷 브라우저에서는 지금 웹 앱 설치가 잘 안 될 때가 많아요. 안드로이드가 막거나 아무 일도 일어나지 않아요. 크롬에서는 돼요.',
+  'In Chrome installieren': '크롬에서 설치하기', 'Deine Startpunkte kommen mit. Ein angefangenes Spiel und dein Name in der Bestenliste bleiben in diesem Browser.': '시작 지점은 함께 옮겨져요. 하던 게임과 순위표의 별명은 이 브라우저에 남아요.',
+  'Das Spiel bekommt ein Symbol auf dem Startbildschirm. Dein Fortschritt bleibt erhalten.': '홈 화면에 게임 아이콘이 생겨요. 진행 상황은 그대로 남아요.', 'Direkt installieren': '바로 설치하기',
+  'Im Menü deines Browsers steht „App installieren“ oder „Zum Startbildschirm hinzufügen“.': '브라우저 메뉴에서 "앱 설치" 또는 "홈 화면에 추가"를 고르세요.', 'Oder als APK-Datei laden': '또는 APK 파일로 받기',
   // Bestenliste
   'Dein Spitzname': '별명', 'Mitmachen': '참가하기', 'Speichern': '저장', 'Namen ändern': '이름 바꾸기', 'Eintrag löschen': '기록 삭제',
   'Den Namen und dein bestes Ergebnis sehen alle, die das Spiel haben. Nimm also nicht deinen vollen Namen.': '별명과 최고 점수는 이 게임을 하는 모든 사람이 볼 수 있어요. 진짜 이름은 쓰지 마세요.',
