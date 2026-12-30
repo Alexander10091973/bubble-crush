@@ -243,6 +243,7 @@ function react(ev) {
   if (ev.type === 'down') { const mine = !!ev.mate === (me() === game.mate); sparks.burst(ev.x, ev.y, 24, 12, ['#ffffff', '#b9f1ff', '#ffd93b']); sparks.text(W / 2, 92, mine ? t('Du bist raus!') : t('Dein Mitspieler ist raus!'), true, 150); sparks.text(W / 2, 110, mine ? t('Ein Extraherz bringt dich zurück') : t('Ein Extraherz bringt ihn zurück'), false, 150); }
   if (ev.type === 'back') { sparks.text(ev.x, ev.y - 22, t('Wieder da!'), true, 90); sparks.burst(ev.x, ev.y, 20, 12, ['#ffffff', '#6fd8ff', '#ff9be0']); }
   if (ev.type === 'room') {
+    if (real && !design) reach(game.room); // jede betretene Welt bleibt ein Startpunkt, egal wie man hineinkam
     sparks = art.createSparks();
     if (real) {
       const y = game.order ? 142 : 92; // bei einer Farbaufgabe steht darüber groß die Reihenfolge

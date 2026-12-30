@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { newGame, fireLine, howClose, step, NO_INPUT, TUB_POINTS, POINTS, HEARTS, MAX_HEARTS, HURRY, FLOOD, WORD, lifeAt, RAIN, RAIN_POINTS, ITEM_POINTS } from '../src/game.js';
 import { bubble, FULL_LIFE } from '../src/bubbles.js';
 import { crumb, make } from '../src/enemies.js';
-import { POWERS, CHOICES, CHEST_FIRE } from '../src/powers.js';
+import { POWERS, CHOICES, CHEST_FIRE, nextPower } from '../src/powers.js';
 import { ROOMS, BONUS, BONUS_AFTER, PER_WORLD, WORLDS, ROWS, COLS, H, TILE, find, useRoom } from '../src/level.js';
 import { move, JUMP } from '../src/physics.js';
 import { botInput } from '../src/bot.js';
@@ -650,4 +650,12 @@ test('Der Bot schafft jeden Raum', () => {
     report.push(`Raum ${room + 1}: Sekunden ${times.join(' ')}, Treffer ${hits.join(' ')}`);
   }
   console.log(report.join('\n'));
+});
+
+test('Der Schirm kommt nie so, dass er an einem Endgegner vorbeiträgt, auch nicht aus einem alten Beutel', () => {
+  for (let room = 0; room < ROOMS.length; room++) for (let seed = 1; seed < 30; seed++) {
+    const g = { room, seen: Object.keys(POWERS), bag: ['umbrella', 'paws', 'umbrella'], lastPower: '' };
+    let r = seed; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 20; i++) if (nextPower(g, rnd) === 'umbrella') assert.ok(room % PER_WORLD + 2 < PER_WORLD, `Raum ${room + 1}`);
+  }
 });

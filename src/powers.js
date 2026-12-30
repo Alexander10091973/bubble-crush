@@ -27,7 +27,7 @@ export function nextPower(g, rnd) {
   const fresh = open.filter((k) => !g.seen.includes(k) && POWERS[k].from === g.room + 1);
   let kind = fresh[0];
   if (!kind) {
-    g.bag = g.bag.filter((k) => k !== g.lastPower);
+    g.bag = g.bag.filter((k) => k !== g.lastPower && open.includes(k)); // der Beutel ist aus früheren Räumen, was hier nicht passt, fliegt hinaus
     if (!g.bag.length) {
       g.bag = open.filter((k) => k !== g.lastPower);
       for (let i = g.bag.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [g.bag[i], g.bag[j]] = [g.bag[j], g.bag[i]]; }
