@@ -7,6 +7,11 @@
 // - Herbeigerufene Monster haben eine Obergrenze (MAX_HELPERS, bei manchen helpers).
 import { TILE, W, H } from './level.js';
 
+const present = (p) => p && p.hearts > 0 && !p.gone; // gone: die Verbindung zum Mitspieler ist weg
+/** Alle Otter, die noch im Spiel sind: einer oder zwei. Nach dem letzten Treffer bleibt der erste stehen, damit es immer ein Ziel gibt. */
+export const team = (g) => { const all = [g.player, g.mate].filter(present); return all.length || g.phase !== 'over' ? all : []; };
+export const nearest = (g, q) => [g.player, g.mate].filter(present).sort((a, b) => Math.hypot(a.x - q.x, a.y - q.y) - Math.hypot(b.x - q.x, b.y - q.y))[0] ?? g.player;
+
 export const FOAM_NEED = 14, BOSS_HELD = 420, SPIT_EVERY = 420, MAX_HELPERS = 3, FOG_LIFE = 540, FOG_R = 80;
 /** Feuer zum Einsammeln: jedes gibt FIRE_SHOTS Schüsse, ein Treffer zählt so viel wie FIRE_HIT Blasen. */
 export const FIRE_EVERY = 600, FIRE_SHOTS = 3, FIRE_HIT = 4;
@@ -88,7 +93,7 @@ const place = (b) => { const q = onPath(b.ph); b.x = q.x + b.ox; b.y = q.y + b.o
 
 /* ---- Angriffe ----
  * aim: Vorwarnung in Schritten. begin: beim Ankündigen. fire: danach. time/during: hält an. can: nur dann möglich.
- * do: { ball(x, y, vx, vy), flame(x), call(b, kinds), fog(b), hurt(x), emit(type, data) } */
+ * do: { ball(x, y, vx, vy), flame(x), call(b, kinds), fog(b), hurt(x, otter), emit(type, data) } */
 const at = (b, p, spread, v, api) => {
   const a = Math.atan2(p.y - 10 - b.y, p.x - b.x), r = bossRadius(b);
   for (const d of spread) api.ball(b.x + Math.cos(a + d) * r, b.y + Math.sin(a + d) * r, Math.cos(a + d) * v, Math.sin(a + d) * v);
@@ -108,7 +113,7 @@ const ATTACKS = {
   // gegen Stehenbleiben: Sturzflug, Wasserstrahl aus dem Boden, Auftauchen an Ort und Stelle
   dive: { aim: 70, begin: lockOn, aiming: lockOn, time: 36, during(b) { b.x += (b.tx - b.x) * 0.14; b.y += (b.ty - b.y) * 0.14; if (!b.doing) b.daze = DAZE; }, fire(b, g, api) { api.emit('dive'); } },
   haunt: { aim: 80, begin: lockOn, aiming: lockOn, fire(b, g, api) { b.x = b.tx; b.y = b.ty; b.gone = 0; b.daze = DAZE; api.emit('vanish', { x: b.x, y: b.y }); } },
-  geyser: { aim: 80, begin: lockOn, aiming: lockOn, time: 32, fire(b, g, api) { api.emit('water'); }, during(b, g, api) { if (Math.abs(g.player.x - b.tx) < GEYSER) api.hurt(b.tx); } },
+  geyser: { aim: 80, begin: lockOn, aiming: lockOn, time: 32, fire(b, g, api) { api.emit('water'); }, during(b, g, api) { for (const p of team(g)) if (Math.abs(p.x - b.tx) < GEYSER) api.hurt(b.tx, p); } },
   // drei Flammen fallen neben und auf den Otter, die Spuren sieht man vorher
   flames: { aim: 65, begin(b, g) { const x = Math.max(76, Math.min(W - 76, g.player.x)); b.marks = [x - 50, x, x + 50]; }, fire(b, g, api) { b.marks.forEach(api.flame); } },
   fan: { aim: 50, can: far, fire(b, g, api) { at(b, g.player, [-0.4, 0, 0.4], 1.3, api); } },
@@ -119,8 +124,7 @@ const ATTACKS = {
   vanish: { aim: 45, can: (g, b) => !b.gone, fire(b, g, api) { b.gone = 200; b.rest = 70; api.emit('vanish', { x: b.x, y: b.y }); } },
   // der Atem bläst schräg auf den Otter und schiebt ihn weg, stärker als er laufen kann, tut aber nicht weh
   wind: { aim: 50, begin: aimAt, aiming(b, g) { if (b.aim > 20) aimAt(b, g); }, time: 80, during(b, g) {
-    const p = g.player;
-    if (inWind(b, p.x, p.y - 10)) p.vx += b.dir * (p.ground ? 0.9 : 0.6);
+    for (const p of team(g)) if (inWind(b, p.x, p.y - 10)) p.vx += b.dir * (p.ground ? 0.9 : 0.6);
     for (const q of g.bubbles) if (inWind(b, q.x, q.y)) q.vx += b.dir * 0.22;
   }, fire(b, g, api) { api.emit('wind'); } },
   // Schwanzschwung: holt sichtbar aus und fegt dann durch den angezeigten Bogen
@@ -135,8 +139,11 @@ const ATTACKS = {
   bolt: { aim: 95, can: far, begin(b, g) { b.dir = Math.sign(g.player.x - b.x) || 1; }, aiming(b, g) {
     if (b.aim > LOCK) b.angle = Math.atan2(g.player.y - 10 - b.y, g.player.x - b.x);
   }, time: 14, fire(b, g, api) { api.emit('strike', { x: b.x, y: b.y }); }, during(b, g, api) {
-    const p = g.player, dx = p.x - b.x, dy = p.y - 10 - b.y, c = Math.cos(b.angle), s = Math.sin(b.angle);
-    if (dx * c + dy * s > 0 && Math.abs(dy * c - dx * s) < 9) api.hurt(b.x);
+    const c = Math.cos(b.angle), s = Math.sin(b.angle);
+    for (const p of team(g)) {
+      const dx = p.x - b.x, dy = p.y - 10 - b.y;
+      if (dx * c + dy * s > 0 && Math.abs(dy * c - dx * s) < 9) api.hurt(b.x, p);
+    }
   } },
 };
 export const LOCK = 52, GEYSER = 14, DAZE = 90;

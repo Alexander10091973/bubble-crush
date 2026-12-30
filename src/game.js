@@ -4,7 +4,7 @@ import { move, JUMP } from './physics.js';
 import { KINDS, make, stepEnemy, EW, EH } from './enemies.js';
 import { bubble, stepBubble, mingle, linked, radius, MAX_EMPTY, MAX_STREAM, FULL_LIFE } from './bubbles.js';
 import { POWERS, CHOICES, WHOLE_ROOM, CHEST_FIRE, GIFT_EVERY, GIFT_LIFE, nextPower } from './powers.js';
-import { FIRE_EVERY, FIRE_SHOTS, FIRE_HIT, BOSSES, newBosses, stepBoss, stepAttack, bossParts, stings, NECK, bossRadius, calm, FOAM_NEED, FOG_LIFE, BOSS_HELD, CAMP_ROOM, SPIT_EVERY, MAX_HELPERS, dashOff } from './boss.js';
+import { FIRE_EVERY, FIRE_SHOTS, FIRE_HIT, BOSSES, newBosses, stepBoss, stepAttack, bossParts, stings, NECK, bossRadius, calm, team, nearest, CAMP, FOAM_NEED, FOG_LIFE, BOSS_HELD, CAMP_ROOM, SPIT_EVERY, MAX_HELPERS, dashOff } from './boss.js';
 
 export const VERSION = 4; // Aufbau des Zustands; ältere Zwischenstände werden verworfen
 export const PW = 13, PH = 20, HEARTS = 3, MAX_HEARTS = 5;
@@ -24,12 +24,14 @@ const HOP = -4.7, HOLD = 14; // Abfedern auf Blasen
 const SPEED = 1.35, GRACE = 6, RELOAD = 17, STREAM_RELOAD = 4, ARRIVE = 70, BONUS_TIME = 1200;
 export const NO_INPUT = { left: false, right: false, jump: false, blow: false, jumpEdge: false, blowEdge: false, powerEdge: false, auto: false };
 
-/** Neues Spiel; from setzt in einem späteren Raum ein: { room, score, letters, lives, hearts, held, god }; god = unverwundbar (Design-Modus). */
+const newOtter = (hearts = HEARTS) => ({ x: 0, y: 0, vx: 0, vy: 0, dir: 1, ground: true, coyote: 0, buffer: 0, reload: 0, puff: 0, safe: 0, hearts, walk: 0, fire: 0 });
+/** Neues Spiel; from setzt in einem späteren Raum ein: { room, score, letters, lives, hearts, held, god, pair, mate }; god = unverwundbar (Design-Modus).
+ *  pair: zu zweit; dann ist g.mate der zweite Otter und mate seine Herzen. Punkte, Kräfte und Buchstaben gehören beiden gemeinsam. */
 export function newGame(seed = 1, from = {}) {
   const g = {
     v: VERSION, seed: seed >>> 0 || 1, nextId: 1, tick: 0, phase: 'play', timer: 0,
     room: from.room ?? 0, bonus: false, god: !!from.god, score: from.score ?? 0, letters: from.letters ?? '', lives: from.lives ?? 0, best: 0, entry: null,
-    player: { x: 0, y: 0, vx: 0, vy: 0, dir: 1, ground: true, coyote: 0, buffer: 0, reload: 0, puff: 0, safe: 0, hearts: from.hearts ?? HEARTS, walk: 0, fire: 0 },
+    player: newOtter(from.hearts), mate: from.pair ? newOtter(from.mate) : null,
     held: CHOICES.includes(from.held) ? from.held : '', choosing: false, // aufgehobene Kraft; choosing: an der Truhe wird gerade ausgesucht
     powers: {}, bag: [], seen: [], lastPower: '', events: [],
   };
@@ -51,15 +53,35 @@ const awake = (g) => g.enemies.filter((e) => !e.wait);
 const anItem = (g, x, y, vx, vy, more) => ({ id: g.nextId++, kind: ITEMS[Math.floor(rnd(g) * ITEMS.length)], x: clampX(x), y, vx, vy, life: 540, t: 0, ground: false, ...more });
 const addScore = (g, n) => { g.score += n; };
 
+/** Startplätze zu zweit: links und rechts, so weit außen wie möglich und nie direkt neben einem Monster. Der Raum muss gesetzt sein (useRoom). */
+export const START_GAP = 48;
+export function starts(room) {
+  const foes = Object.values(KINDS).flatMap(({ letter }) => find(room, letter));
+  const stand = (c, r) => tileAt(c, r) !== ' ' && tileAt(c, r - 1) === ' ' && tileAt(c, r - 2) !== '#';
+  const side = (from, d) => {
+    for (let r = ROWS - 1; r > ROWS - 5; r--) for (let i = 0; i < 9; i++) {
+      const c = from + i * d, x = c * TILE + TILE / 2, y = r * TILE;
+      if (stand(c, r) && stand(c + d, r) && foes.every((f) => Math.hypot(f.x - x, f.y - y) >= START_GAP)) return { x, y };
+    }
+    return null;
+  };
+  return [side(1, 1), side(COLS - 2, -1)];
+}
+
 /** Den Raum g.room (oder den Geheimraum) aufbauen. */
 function enter(g) {
-  const room = roomOf(g), p = g.player;
+  const room = roomOf(g);
   useRoom(room);
   Object.assign(g, { phase: 'play', timer: 0, time: 0, last: 0, level: H + 10, hurt: false, giftIn: 300, fireIn: 200, specialIn: 200, rain: 0, camp: { x: 0, y: 0, t: 0 }, // camp: wie lange der Otter im Bosskampf schon an einer Stelle ist
     enemies: [], bubbles: [], items: [], gifts: [], shots: [], drops: [], flames: [], balls: [], fogs: [], skip: false, bosses: room.boss ? newBosses(room.boss) : [] });
-  Object.assign(p, find(room, 'T')[0], { vx: 0, vy: 0, dir: 1, ground: true, safe: 90, fire: 0 }); // die Herzen gelten für das ganze Spiel
+  const at = g.mate ? starts(room) : find(room, 'T');
+  [g.player, g.mate].forEach((p, i) => {
+    if (!p) return;
+    Object.assign(p, at[i], { vx: 0, vy: 0, dir: i ? -1 : 1, ground: true, safe: 90, fire: 0 }); // die Herzen gelten für das ganze Spiel
+    if (g.mate) { p.hearts = Math.max(1, p.hearts); p.camp = { x: 0, y: 0, t: 0 }; } // wer ausgeschieden war, ist im nächsten Raum mit einem Herz wieder dabei
+  });
   for (const k in g.powers) if (g.powers[k] > WHOLE_ROOM / 2) delete g.powers[k]; // galt nur für den vorigen Raum
-  if (!g.bonus) g.entry = { room: g.room, score: g.score, letters: g.letters, lives: g.lives, held: g.held ?? '' };
+  if (!g.bonus) g.entry = { room: g.room, score: g.score, letters: g.letters, lives: g.lives, held: g.held ?? '', ...(g.mate && { pair: true }) };
   for (const [kind, { letter }] of Object.entries(KINDS)) {
     for (const { x, y } of find(room, letter)) g.enemies.push({ ...make(kind, g.nextId++, x, x < W / 2 ? 1 : -1, ARRIVE), y });
   }
@@ -70,32 +92,34 @@ function enter(g) {
   emit(g, 'room', { n: g.room + 1, name: room.name, bonus: g.bonus });
 }
 
-/** Ein Schritt, 60-mal pro Sekunde. Neue Ereignisse stehen danach in g.events. */
-export function step(g, input = NO_INPUT) {
+/** Ein Schritt, 60-mal pro Sekunde; second steuert den zweiten Otter. Neue Ereignisse stehen danach in g.events. */
+export function step(g, input = NO_INPUT, second = NO_INPUT) {
   g.events = [];
   if (g.phase === 'over' || g.phase === 'won') return g;
   if (g.choosing) { // alles steht still, bis eine Kraft gewählt ist
-    if (CHOICES.includes(input.pick)) { g.held = input.pick; g.choosing = false; emit(g, 'picked', { kind: g.held }); }
+    const pick = [input.pick, second.pick].find((k) => CHOICES.includes(k));
+    if (pick) { g.held = pick; g.choosing = false; emit(g, 'picked', { kind: g.held }); }
     return g;
   }
   useRoom(roomOf(g));
   g.tick++; g.time++;
   for (const k in g.powers) if (--g.powers[k] <= 0) { delete g.powers[k]; emit(g, 'powerEnd', { kind: k }); }
-  if (input.powerEdge) useHeld(g);
-  stepPlayer(g, input);
-  if (!g.powers.frost) for (const e of g.enemies) stepEnemy(e, g.player, () => rnd(g), (q) => shoot(g, q));
+  const inputOf = (p) => (p === g.mate ? second : input);
+  for (const p of team(g)) if (inputOf(p).powerEdge) useHeld(g, p);
+  for (const p of team(g)) stepPlayer(g, p, inputOf(p));
+  if (!g.powers.frost) for (const e of g.enemies) stepEnemy(e, nearest(g, e), () => rnd(g), (q) => shoot(g, q));
   stepBalls(g);
   stepShots(g);
   stepDrops(g);
   stepFlames(g);
   stepBubbles(g);
-  touchBubbles(g, input);
+  for (const p of team(g)) touchBubbles(g, p, inputOf(p));
   stepItems(g);
   stepGifts(g);
   stepSpecials(g);
   stepFogs(g);
   if (g.bosses.length) bossTurn(g);
-  if (g.phase !== 'over') touchEnemies(g);
+  for (const p of team(g)) touchEnemies(g, p);
   if (g.phase !== 'over') stepWater(g);
   if (g.phase !== 'over') { lifeForPoints(g); stepOrder(g); lastOne(g); progress(g); }
   return g;
@@ -148,8 +172,7 @@ function stepOrder(g) {
   emit(g, 'chest', { x: spot[0], y: spot[1] - 10 });
 }
 
-function stepPlayer(g, input) {
-  const p = g.player;
+function stepPlayer(g, p, input) {
   if (p.safe) p.safe--;
   if (p.reload) p.reload--;
   if (p.puff) p.puff--;
@@ -172,7 +195,7 @@ function stepPlayer(g, input) {
     ringing(g);
     if (p.fire) { // eingesammeltes Feuer fliegt auf den nächsten Endgegner zu
       p.fire--;
-      const a = fireAngle(g);
+      const a = fireAngle(g, p);
       g.shots.push({ id: g.nextId++, kind: 'fireball', x: p.x + Math.cos(a) * 8, y: p.y - 11, dir: Math.sign(Math.cos(a)) || 1, vx: Math.cos(a) * 3.6, vy: Math.sin(a) * 3.6, t: 0 });
       emit(g, 'fireball');
       return;
@@ -184,20 +207,20 @@ function stepPlayer(g, input) {
     }
     g.bubbles.push(bubble(g.nextId++, p.x + p.dir * 7, p.y - 11, p.dir, !!g.powers.reach));
     const empty = g.bubbles.filter(plain);
-    if (empty.length > (g.powers.stream ? MAX_STREAM : MAX_EMPTY)) burst(g, empty[0]);
+    if (empty.length > (g.powers.stream ? MAX_STREAM : MAX_EMPTY) * (g.mate ? 2 : 1)) burst(g, empty[0]);
     emit(g, 'blow');
     if (g.tub) fillTub(g);
   }
 }
 /** Feuer fliegt von selbst zum nächsten sichtbaren Endgegner, sonst geradeaus. */
-const fireAt = (g) => { const b = nearestBoss(g); return b?.gone ? null : b; };
-const fireAngle = (g) => { const p = g.player, b = fireAt(g); return b ? Math.atan2(b.y - p.y + 11, b.x - p.x) : p.dir > 0 ? 0 : Math.PI; };
+const fireAt = (g, p) => { const b = nearestBoss(g, p); return b?.gone ? null : b; };
+const fireAngle = (g, p) => { const b = fireAt(g, p); return b ? Math.atan2(b.y - p.y + 11, b.x - p.x) : p.dir > 0 ? 0 : Math.PI; };
 const solid = (x, y) => tileAt(Math.floor(x / TILE), Math.floor(y / TILE)) !== ' ';
 /** Flugbahn der nächsten Feuerkugel im Bosskampf: Punkte bis zum Gegner oder bis zur Deckung (free: false).
  *  Ist er unsichtbar, zeigt sie nur geradeaus (blind) und verrät ihn nicht. */
-export function fireLine(g) {
-  const p = g.player, b = fireAt(g), a = fireAngle(g), points = [], blind = !b;
-  if (!nearestBoss(g)) return { points, free: true, blind };
+export function fireLine(g, p = g.player) {
+  const b = fireAt(g, p), a = fireAngle(g, p), points = [], blind = !b;
+  if (!nearestBoss(g, p)) return { points, free: true, blind };
   for (let d = 8, far = b ? Math.hypot(b.x - p.x, b.y - p.y + 11) - bossRadius(b) : W; d < far; d += 4) {
     const x = p.x + Math.cos(a) * d, y = p.y - 11 + Math.sin(a) * d;
     if (solid(x, y) || (b && touching(g, x, y, 6) === b && armored(b, x, y, 6))) return { points, free: blind, blind };
@@ -212,7 +235,7 @@ function fillTub(g) {
   tub.fill += g.powers.stream ? 0.25 : 1; // die Schaumdüse pustet viermal so schnell
   if (tub.fill < holds) return;
   tub.out++; tub.fill = tub.out < TUB_MAX ? 0 : holds;
-  g.enemies.push({ ...make('crumb', g.nextId++, x, g.player.x < x ? 1 : -1), y: y - 20, vy: -3, extra: true }); // springt vom Otter weg
+  g.enemies.push({ ...make('crumb', g.nextId++, x, nearest(g, { x, y }).x < x ? 1 : -1), y: y - 20, vy: -3, extra: true }); // springt vom Otter weg
   emit(g, 'overflow', { x, y: y - 24, n: tub.out });
 }
 const ringing = (g) => { if (g.powers.ring) addScore(g, 10); };
@@ -232,9 +255,8 @@ function chain(g, b) {
 function detonate(g, b) {
   const turn = turnOf(g), wrong = turn ? b.in.filter((e) => e.kind !== turn) : [];
   if (wrong.length) { // noch nicht dran: nicht besiegt, sondern frei und wütend
-    const p = g.player;
     setFree(g, b, wrong);
-    if (Math.hypot(b.x - p.x, b.y - p.y) < 60) p.safe = Math.max(p.safe, 60); // Zeit zum Ausweichen
+    for (const p of team(g)) if (Math.hypot(b.x - p.x, b.y - p.y) < 60) p.safe = Math.max(p.safe, 60); // Zeit zum Ausweichen
     emit(g, 'freed', { x: b.x, y: b.y, r: radius(b) });
     b.in = b.in.filter((e) => e.kind === turn);
     if (!b.in.length) { b.dead = true; return; }
@@ -282,8 +304,7 @@ function stepBubbles(g) {
   sweepDead(g);
 }
 
-function touchBubbles(g, input) {
-  const p = g.player;
+function touchBubbles(g, p, input) {
   const fell = p.vy; // jede Blase sieht dieselbe Fallbewegung
   for (const b of g.bubbles.slice()) {
     const r = radius(b), dx = b.x - p.x, dy = b.y - (p.y - PH / 2);
@@ -332,11 +353,16 @@ function addLetter(g, x, y) {
   if (!open.length) return;
   g.bubbles.push({ ...bubble(g.nextId++, clampX(x), y - 6, 0), fly: 0, life: 900, letter: open[Math.floor(rnd(g) * open.length)] });
 }
-const moreHearts = (g) => { const p = g.player; p.hearts = Math.max(p.hearts, Math.min(MAX_HEARTS, p.hearts + 1)); };
+/** Ein Extraherz für jeden in list. Ist der Partner ausgeschieden, holt es stattdessen ihn zurück. */
+function moreHearts(g, list = team(g)) {
+  const [p] = list, away = g.mate && [g.player, g.mate].find((q) => q.hearts <= 0 && !q.gone);
+  if (away) { Object.assign(away, { x: p.x, y: p.y, vx: 0, vy: -2, ground: false, dir: p.dir, safe: 150, hearts: 1, fire: 0 }); emit(g, 'back', { x: p.x, y: p.y - 10 }); return; }
+  for (const q of list) q.hearts = Math.max(q.hearts, Math.min(MAX_HEARTS, q.hearts + 1));
+}
 /** Mit vollen Herzen bleibt das Extraherz stehen und kommt nach dem nächsten Treffer. */
 function lifeForPoints(g) {
   g.lives ??= 0; // Zwischenstände aus 0.3
-  if (g.score < lifeAt(g.lives) || g.player.hearts >= MAX_HEARTS) return;
+  if (g.score < lifeAt(g.lives) || [g.player, g.mate].every((p) => !p || p.gone || p.hearts >= MAX_HEARTS)) return;
   emit(g, 'life', { points: lifeAt(g.lives++) });
   moreHearts(g);
 }
@@ -364,7 +390,7 @@ const drop = (g, kind, x, y, dir, wait = 0) => ({ id: g.nextId++, kind, x, y, vx
 
 function popSpecial(g, b) {
   b.dead = true;
-  const dir = g.player.dir;
+  const { dir } = nearest(g, b);
   if (b.kind === 'water') for (let i = 0; i < 9; i++) g.drops.push(drop(g, 'water', b.x, b.y, dir, i * 5));
   if (b.kind === 'spark') for (const d of [-1, 1]) g.shots.push({ id: g.nextId++, kind: 'bolt', x: b.x, y: b.y, dir: d, t: 0 });
   if (b.kind === 'fire') g.drops.push(drop(g, 'fire', b.x, b.y, dir));
@@ -421,26 +447,27 @@ function stepFlames(g) {
 
 /** Nach einer Minute steigt Schmutzwasser. Es wirft den Otter hoch und kostet ein Herz. */
 function stepWater(g) {
-  const room = roomOf(g), p = g.player;
+  const room = roomOf(g);
   if (room.boss || room.bonus) return;
   if (g.phase === 'clear') { g.level = Math.min(H + 10, g.level + 2); return; }
   if (g.time === HURRY) emit(g, 'hurry');
   if (g.time >= HURRY) for (const e of g.enemies) e.angry = true;
   if (g.time > FLOOD) g.level = Math.max(FLOOD_TOP, g.level - 0.07);
-  if (g.time <= FLOOD || p.y < g.level + 3) return;
-  p.vy = -4.9; p.ground = false;
-  if (!p.safe) wound(g, p.x);
+  if (g.time <= FLOOD) return;
+  for (const p of team(g)) if (p.y >= g.level + 3) {
+    p.vy = -4.9; p.ground = false;
+    if (!p.safe) wound(g, p, p.x);
+  }
 }
 
 /* ---- Gegenstände und Werkzeuge ---- */
 function stepItems(g) {
-  const p = g.player;
   for (const it of g.items) {
     it.t++; it.life--;
     if (it.ground) it.vx = 0;
     move(it, 8, 8);
     if (it.hitWall) it.vx *= -1;
-    if (it.t > 20 && Math.abs(it.x - p.x) < 15 && Math.abs(it.y - p.y) < 18) {
+    if (it.t > 20 && team(g).some((p) => Math.abs(it.x - p.x) < 15 && Math.abs(it.y - p.y) < 18)) {
       it.life = 0; addScore(g, ITEM_POINTS);
       emit(g, 'item', { x: it.x, y: it.y - 6, points: ITEM_POINTS });
       if (it.rain && g.rain && --g.rain === 0) { addScore(g, RAIN_POINTS); emit(g, 'rainAll', { points: RAIN_POINTS }); }
@@ -449,13 +476,13 @@ function stepItems(g) {
   g.items = g.items.filter((it) => it.life > 0);
 }
 
-const far = (g, [x, y]) => Math.abs(x - g.player.x) + 2 * Math.abs(y - g.player.y);
+const far = (g, [x, y]) => Math.min(...team(g).map((p) => Math.abs(x - p.x) + 2 * Math.abs(y - p.y)));
 /** Freie Plätze auf Plattformen, nicht direkt beim Otter. */
 function spots(g, away = 60) {
-  const p = g.player, list = [];
+  const list = [];
   for (let r = 4; r < ROWS; r++) for (let c = 2; c < COLS - 2; c++) {
     const x = c * TILE + 8, y = r * TILE;
-    if (tileAt(c, r) !== ' ' && tileAt(c, r - 1) === ' ' && Math.abs(x - p.x) + Math.abs(y - p.y) > away && y < g.level) list.push([x, y]);
+    if (tileAt(c, r) !== ' ' && tileAt(c, r - 1) === ' ' && team(g).every((p) => Math.abs(x - p.x) + Math.abs(y - p.y) > away) && y < g.level) list.push([x, y]);
   }
   return list;
 }
@@ -468,7 +495,6 @@ function offer(g, kind) {
 }
 
 function stepGifts(g) {
-  const p = g.player;
   if (g.phase === 'play' && !g.bonus && --g.giftIn <= 0) { g.giftIn = GIFT_EVERY; offer(g); }
   if (g.bosses.some((b) => BOSSES[b.kind].attacks) && --g.fireIn <= 0) { // Feuer gegen Endgegner
     g.fireIn = BOSSES[g.bosses[0].kind].fireEvery ?? FIRE_EVERY;
@@ -476,7 +502,8 @@ function stepGifts(g) {
   }
   for (const it of g.gifts) {
     it.life--;
-    if (Math.abs(it.x - p.x) > 16 || Math.abs(it.y - p.y) > 20) continue;
+    const p = team(g).find((q) => Math.abs(it.x - q.x) <= 16 && Math.abs(it.y - q.y) <= 20);
+    if (!p) continue;
     it.life = 0;
     if (it.kind === 'fire') { p.fire = Math.max(p.fire, FIRE_SHOTS); emit(g, 'fires', { x: it.x, y: it.y - 8 }); continue; }
     if (it.kind === 'chest') { // Schatzregen und eine Kraft zum Aufheben
@@ -485,25 +512,25 @@ function stepGifts(g) {
       emit(g, 'chestOpen', { x: it.x, y: it.y - 10, points: CHEST_POINTS });
       continue;
     }
-    usePower(g, it.kind);
+    usePower(g, it.kind, p);
     emit(g, 'power', { kind: it.kind, x: it.x, y: it.y - 8 });
   }
   g.gifts = g.gifts.filter((q) => q.life > 0);
 }
 
 /** Die aufgehobene Kraft auslösen; nur während gespielt wird, damit sie nicht verpufft. */
-function useHeld(g) {
+function useHeld(g, p) {
   if (!g.held || g.phase !== 'play' || g.bonus) return;
-  const kind = g.held, p = g.player;
+  const kind = g.held;
   if (kind === 'fire') p.fire = Math.max(p.fire, CHEST_FIRE); else g.powers[kind] = WHOLE_ROOM;
   g.held = '';
   emit(g, 'unleash', { kind, x: p.x, y: p.y - 10 });
 }
-function usePower(g, kind) {
+function usePower(g, kind, p) {
   const start = (k) => { g.powers[k] = Math.max(g.powers[k] ?? 0, POWERS[k].ticks); };
   if (POWERS[kind].ticks) start(kind);
   if (kind === 'lantern') ['stream', 'reach', 'paws'].forEach(start);
-  if (kind === 'heart') moreHearts(g);
+  if (kind === 'heart') moreHearts(g, [p]);
   if (kind === 'umbrella') { g.skip = true; g.phase = 'clear'; g.timer = 70; g.enemies = []; g.balls = []; g.bubbles = g.bubbles.filter((b) => !b.in.length); }
   if (kind === 'bomb') {
     for (const e of awake(g)) { g.enemies.splice(g.enemies.indexOf(e), 1); g.bubbles.push(wrap(g, e)); }
@@ -530,21 +557,23 @@ function shoot(g, e) {
 function flame(g, x, y, vy) { g.balls.push({ id: g.nextId++, kind: 'flame', x, y, vx: 0, vy, life: 300 }); emit(g, 'flame', { x, y }); }
 function ball(g, x, y, vx, vy) { g.balls.push({ id: g.nextId++, x, y, vx, vy, life: 300 }); emit(g, 'spit', { x, y }); }
 function stepBalls(g) {
-  const p = g.player;
   if (!g.powers.frost) for (const q of g.balls) {
     q.x += q.vx; q.y += q.vy; q.life--;
     const ghost = q.kind === 'flame';
     if ((!ghost && tileAt(Math.floor(q.x / TILE), Math.floor(q.y / TILE)) === '#') || q.y > H + 10 || q.y < 0) q.life = 0;
     const b = !ghost && g.bubbles.find((o) => !o.dead && plain(o) && Math.hypot(o.x - q.x, o.y - q.y) < radius(o) + 3);
     if (b) { q.life = 0; burst(g, b); } // Blasen fangen Matsch ab
-    else if (q.life > 0 && Math.abs(q.x - p.x) < 10 && Math.abs(q.y - (p.y - PH / 2)) < 12 && !p.safe) { q.life = 0; wound(g, q.x - q.vx * 9); }
+    else if (q.life > 0) {
+      const p = team(g).find((o) => !o.safe && Math.abs(q.x - o.x) < 10 && Math.abs(q.y - (o.y - PH / 2)) < 12);
+      if (p) { q.life = 0; wound(g, p, q.x - q.vx * 9); }
+    }
   }
   g.balls = g.balls.filter((q) => q.life > 0);
   sweepDead(g);
 }
 
 /* ---- Endgegner ---- */
-const nearestBoss = (g) => g.bosses.filter((b) => !b.held).sort((a, b) => Math.hypot(a.x - g.player.x, a.y - g.player.y) - Math.hypot(b.x - g.player.x, b.y - g.player.y))[0];
+const nearestBoss = (g, p) => g.bosses.filter((b) => !b.held).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
 /** Welcher Endgegner wird hier berührt? Schuppen (alles hinter dem Hals) schützen den Drachen. */
 const touching = (g, x, y, r) => g.bosses.find((b) => !b.held && bossParts(b).some(([bx, by, br]) => Math.hypot(bx - x, by - y) < br + r));
 const armored = (b, x, y, r) => !bossParts(b).slice(0, NECK).some(([bx, by, br]) => Math.hypot(bx - x, by - y) < br + r);
@@ -563,16 +592,27 @@ const spawn = (g, b, kinds) => {
   emit(g, 'spit', { x: b.x, y: b.y });
 };
 
+/** Zu zweit gilt ein Angriff von der Ankündigung bis zum Ende demselben Otter: dem, der stehen bleibt, sonst dem nächsten. */
+function targetOf(g, b) {
+  const all = team(g);
+  if (!g.mate) return g.player;
+  let p = b.on === undefined ? null : [g.player, g.mate][b.on];
+  if (!all.includes(p) || !(b.aim || b.doing)) p = all.find((q) => q.camp.t >= CAMP) ?? nearest(g, b);
+  b.on = p === g.mate ? 1 : 0;
+  return p;
+}
 function bossTurn(g) {
-  const frozen = !!g.powers.frost, p = g.player;
-  const api = {
+  const frozen = !!g.powers.frost;
+  const apiFor = (p) => ({
     ball: (...q) => ball(g, ...q), flame: (x) => flame(g, x, 6, 1.7), call: (b, kinds) => spawn(g, b, kinds), emit: (type, data) => emit(g, type, data),
     fog: (b) => { g.fogs.push({ id: g.nextId++, x: b.x, y: b.y, tx: clampX(p.x + b.dir * 20), ty: Math.max(60, p.y - 20), life: FOG_LIFE }); emit(g, 'fog', { x: b.x, y: b.y }); },
-    hurt: (x) => { if (!p.safe) wound(g, x); },
-  };
-  const c = (g.camp ??= { x: 0, y: 0, t: 0 });
-  if (Math.abs(p.x - c.x) > CAMP_ROOM || Math.abs(p.y - c.y) > 60) g.camp = { x: p.x, y: p.y, t: 0 };
-  else if (!frozen && !g.bosses.some((b) => b.held)) c.t++;
+    hurt: (x, q) => { if (!q.safe) wound(g, q, x); },
+  });
+  for (const p of team(g)) {
+    const own = g.mate ? p : g, c = (own.camp ??= { x: 0, y: 0, t: 0 });
+    if (Math.abs(p.x - c.x) > CAMP_ROOM || Math.abs(p.y - c.y) > 60) own.camp = { x: p.x, y: p.y, t: 0 };
+    else if (!frozen && !g.bosses.some((b) => b.held)) c.t++;
+  }
   for (const b of g.bosses.slice()) {
     stepBoss(b, frozen);
     for (const q of g.bubbles) {
@@ -582,25 +622,27 @@ function bossTurn(g) {
       else if (!b.cool) { b.cool = 7; foam(g, b, 1); }
     }
     sweepDead(g);
-    if (!frozen && !b.held && g.phase === 'play') stepAttack(b, g, api, g.bosses.some((o) => o !== b && (o.aim || o.doing)));
+    const p = targetOf(g, b);
+    if (!frozen && !b.held && g.phase === 'play') stepAttack(b, g.mate ? { ...g, player: p, camp: p.camp } : g, apiFor(p), g.bosses.some((o) => o !== b && (o.aim || o.doing)));
     if (b.spit <= 0 && !BOSSES[b.kind].attacks) { // der Klumpen spuckt nach und nach Monster aus
       b.spit = SPIT_EVERY;
       const kinds = ['crumb', 'blot', 'fluff', 'spitter'];
       if (g.enemies.length < MAX_HELPERS) spawn(g, b, [kinds[Math.floor(rnd(g) * Math.min(4, 5 - b.stage))]]);
     }
     if (g.phase === 'over') return;
-    if (!b.held) {
+    for (const p of team(g)) if (!b.held && b.stage > 0) {
       const hit = bossParts(b).find(([x, y, r], i) => stings(b, i) && Math.hypot(x - p.x, y - (p.y - PH / 2)) < r + 3);
       if (hit && (b.daze || (b.act === 'dive' && b.doing))) dashOff(b, p); // getroffen: Er ist nicht benommen, sondern haut gleich wieder ab
-      if (hit && !p.safe) wound(g, hit[0]);
-    } else if (!p.ground && Math.hypot(b.x - p.x, b.y - (p.y - PH / 2)) <= bossRadius(b) + 9) popBoss(g, b);
+      if (hit && !p.safe) wound(g, p, hit[0]);
+    } else if (b.held && !p.ground && Math.hypot(b.x - p.x, b.y - (p.y - PH / 2)) <= bossRadius(b) + 9) { popBoss(g, b, p); break; }
   }
 }
 
-function popBoss(g, b) {
-  const p = g.player, r = bossRadius(b);
+function popBoss(g, b, p) {
+  const r = bossRadius(b);
   addScore(g, BOSS_POINTS);
-  p.vy = -4; p.safe = Math.max(p.safe, 90);
+  p.vy = -4;
+  for (const q of team(g)) q.safe = Math.max(q.safe, 90);
   b.stage--; b.held = 0; b.foam = 0;
   emit(g, 'bossPop', { x: b.x, y: b.y, r, points: BOSS_POINTS, left: b.stage });
   if (b.stage > 0) { if (!BOSSES[b.kind].attacks) spawn(g, b, ['crumb', 'blot', 'crumb']); return; }
@@ -608,14 +650,16 @@ function popBoss(g, b) {
   g.bosses.splice(g.bosses.indexOf(b), 1);
   if (g.bosses.length) return; // der andere Zwilling kämpft weiter
   for (const e of awake(g)) sweep(g, e);
-  g.enemies = []; g.balls = []; g.fogs = []; g.gifts = g.gifts.filter((q) => q.kind !== 'fire'); p.fire = 0;
+  g.enemies = []; g.balls = []; g.fogs = []; g.gifts = g.gifts.filter((q) => q.kind !== 'fire');
+  for (const q of team(g)) q.fire = 0;
+ 
   for (const q of g.bubbles.filter((q) => q.in.length)) popFull(g, q);
   sweepDead(g);
   if (g.room < ROOMS.length - 1) g.gifts.push({ id: g.nextId++, kind: 'heart', x: Math.max(40, Math.min(W - 40, b.x)), y: H - TILE, life: 900 }); // Belohnung für die nächste Welt
 }
 function stepFogs(g) {
-  const p = g.player;
-  for (const f of g.fogs) { // die Wolke kriecht dem Otter langsam hinterher
+  for (const f of g.fogs) { // die Wolke kriecht dem nächsten Otter langsam hinterher
+    const p = nearest(g, f);
     f.life--; f.tx += Math.sign(p.x - f.tx) * 0.2; f.ty += Math.sign(p.y - 14 - f.ty) * 0.12;
     f.x += (f.tx - f.x) * 0.05; f.y += (f.ty - f.y) * 0.05;
   }
@@ -623,15 +667,13 @@ function stepFogs(g) {
 }
 
 /* ---- Treffer ---- */
-function touchEnemies(g) {
-  const p = g.player;
+function touchEnemies(g, p) {
   const e = awake(g).find((q) => Math.abs(q.x - p.x) < 11 && Math.abs(q.y - p.y) < 14);
   if (!e) return;
   if (g.powers.frost) { sweep(g, e); return; }
-  if (!p.safe) wound(g, e.x);
+  if (!p.safe) wound(g, p, e.x);
 }
-function wound(g, fromX) {
-  const p = g.player;
+function wound(g, p, fromX) {
   if (g.phase !== 'play' && g.phase !== 'clear') return;
   if (g.god) { p.safe = 60; return; }
   p.hearts--; p.safe = 120; g.hurt = true;
@@ -639,8 +681,10 @@ function wound(g, fromX) {
   for (const e of g.enemies) e.angry = false;
   g.time = 0; g.level = H + 10;
   p.vy = Math.min(p.vy, -2.6); p.vx = Math.sign(p.x - fromX || 1) * 3;
-  emit(g, 'hurt', { x: p.x, y: p.y - 8 });
-  if (p.hearts <= 0) { g.phase = 'over'; emit(g, 'over'); }
+  emit(g, 'hurt', { x: p.x, y: p.y - 8, mate: p === g.mate });
+  if (p.hearts > 0) return;
+  if (team(g).length) { p.fire = 0; emit(g, 'down', { x: p.x, y: p.y - 10, mate: p === g.mate }); return; } // der andere spielt weiter
+  g.phase = 'over'; emit(g, 'over');
 }
 
 export { H, W };

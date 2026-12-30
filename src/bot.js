@@ -19,10 +19,10 @@ function canClimb(x, y) {
 /** Gibt es auf dieser Höhe irgendwo eine Plattform in Sprungweite? */
 const ladder = (y) => Array.from({ length: COLS - 2 }, (_, i) => (i + 1) * TILE + 8).some((x) => canClimb(x, y));
 
-const ready = (g) => { const line = fireLine(g); return line.free && !line.blind; }; // Feuer aufsparen, bis man ihn sieht
-export function botInput(g) {
+const ready = (g, p) => { const line = fireLine(g, p); return line.free && !line.blind; }; // Feuer aufsparen, bis man ihn sieht
+export function botInput(g, p = g.player) {
   useRoom(roomOf(g));
-  const p = g.player, out = { left: false, right: false, jump: !g.player.ground, blow: false, jumpEdge: false, blowEdge: false, auto: false };
+  const out = { left: false, right: false, jump: !p.ground, blow: false, jumpEdge: false, blowEdge: false, auto: false };
   if (g.choosing) return { ...out, pick: 'reach' };
   if (g.held && g.bosses.length) out.powerEdge = true;
   const go = (d) => { if (d > 0) out.right = true; else if (d < 0) out.left = true; };
@@ -37,7 +37,7 @@ export function botInput(g) {
   const boss = g.bosses.find((b) => b.held) ?? near(g.bosses, 0);
   if (boss && !boss.held && Math.abs(boss.y - p.y) < 34 && Math.abs(boss.x - p.x) < 95) { // Klumpen einschäumen
     const d = Math.sign(boss.x - p.x) || 1;
-    if (p.dir !== d && !p.fire) go(d); else out.blow = !p.fire || ready(g);
+    if (p.dir !== d && !p.fire) go(d); else out.blow = !p.fire || ready(g, p);
     if (Math.abs(boss.x - p.x) < 40) { out.left = out.right = false; go(-d); }
     return out;
   }
@@ -54,7 +54,7 @@ export function botInput(g) {
   const word = !urgent.length && near(g.bubbles.filter((b) => b.letter), 0);
   const goal = (boss?.held && { ...boss, in: true }) || gift || boss || (free.length || full.length ? null : word) || near(urgent.length || !free.length ? (full.length ? full : g.items) : free, 0);
   if (!goal) return out;
-  if (boss && !boss.held) out.blow = p.fire ? ready(g) : g.tick % 24 < 12; // Blasen steigen auf und treffen auch von unten
+  if (boss && !boss.held) out.blow = p.fire ? ready(g, p) : g.tick % 24 < 12; // Blasen steigen auf und treffen auch von unten
   const dx = goal.x - p.x, up = p.y - goal.y;
   if (goal.in && Math.abs(dx) < 14 && up < 72 && up > 0) { if (p.ground && g.tick % 6 === 0) out.jumpEdge = out.jump = true; go(Math.abs(dx) > 3 ? dx : 0); return out; }
   if (roomOf(g).nests && p.ground && Math.abs(up) <= 34 && (p.hitWall || tileAt(Math.floor((p.x + (Math.sign(dx) || 1) * 10) / TILE), Math.round(p.y / TILE)) === ' ')) { go(Math.abs(dx) > 3 ? dx : 0); if (g.tick % 6 === 0) out.jumpEdge = out.jump = true; return out; }
