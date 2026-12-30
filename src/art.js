@@ -310,7 +310,7 @@ export function drawBubble(g, b, t) {
   g.save(); g.translate(b.x, b.y); g.scale(1 + dip, 1 - dip); film(g, 0, 0, r, t, late, b.id); g.restore();
 }
 function word(g, s, x, y, size, color) {
-  g.font = `${size}px "Lilita One", Nunito, sans-serif`; g.textAlign = 'center'; g.lineJoin = 'round';
+  g.font = `${size}px "Lilita One", Jua, Nunito, sans-serif`; g.textAlign = 'center'; g.lineJoin = 'round';
   g.strokeStyle = C.ink; g.lineWidth = size / 5; g.strokeText(s, x, y); g.fillStyle = color; g.fillText(s, x, y);
 }
 /** Gesammelte Buchstaben, oben rechts im Raum. */
@@ -319,7 +319,7 @@ export function wordBar(g, letters) {
     const x = 228 + i * 13.5, got = letters.includes(c);
     g.fillStyle = got ? RAINBOW[i] : '#2b164533'; oval(g, x, 14, 6.2, 6.2);
     if (got) word(g, c, x, 17.6, 10, '#fff');
-    else { g.font = '9px "Lilita One", Nunito, sans-serif'; g.textAlign = 'center'; g.fillStyle = '#ffffffcc'; g.fillText(c, x, 17.2); }
+    else { g.font = '9px "Lilita One", Jua, Nunito, sans-serif'; g.textAlign = 'center'; g.fillStyle = '#ffffffcc'; g.fillText(c, x, 17.2); }
   });
 }
 
@@ -390,13 +390,13 @@ const ICON = {
 };
 ICON.fire = (g) => { g.fillStyle = '#ff4a2e'; g.beginPath(); g.moveTo(0, -8); g.bezierCurveTo(8, -1, 7, 7, 0, 7); g.bezierCurveTo(-7, 7, -7, 0, -3.4, -3); g.bezierCurveTo(-2, -1, 0.6, -3, 0, -8); g.fill(); g.fillStyle = '#ffd93b'; g.beginPath(); g.moveTo(0.6, -2); g.bezierCurveTo(5, 2, 3, 6.4, 0, 6.4); g.bezierCurveTo(-3.6, 6.4, -3, 2, 0.6, -2); g.fill(); };
 /** Stick und Knöpfe; pads: Plätze aus placePads, on: was gerade gedrückt ist. */
-export function drawPads(g, pads, on) {
+export function drawPads(g, pads, on, [blow, jump]) {
   const disc = (x, y, r, fill, edge) => { g.fillStyle = fill; g.strokeStyle = edge; g.lineWidth = 3; g.beginPath(); g.arc(x, y, r - 1.5, 0, TAU); g.fill(); g.stroke(); };
   const { stick } = on, R = pads.stick.r;
   disc(stick.x, stick.y, R, '#fff6df1c', '#fff6df77');
   g.fillStyle = '#fff6dfcc'; oval(g, stick.x + stick.dx, stick.y, R * 0.46, R * 0.46);
   g.lineCap = g.lineJoin = 'round'; g.textAlign = 'center';
-  for (const [q, down, fill, text] of [[pads.blow, on.blow, '#fff6df33', 'Pusten'], [pads.jump, on.jump, '#ff5a5fcc', 'Springen']]) {
+  for (const [q, down, fill, text] of [[pads.blow, on.blow, '#fff6df33', blow], [pads.jump, on.jump, '#ff5a5fcc', jump]]) {
     disc(q.x, q.y, q.r, down ? '#ff5a5f' : fill, down ? '#fff6df' : '#fff6dfaa');
     g.save(); g.translate(q.x, q.y - 9); g.scale(0.85, 0.85); g.translate(-20, -20); g.strokeStyle = '#fff6df'; g.lineWidth = 3.5; g.beginPath();
     if (q === pads.jump) { g.moveTo(20, 32); g.lineTo(20, 9); g.moveTo(10, 18); g.lineTo(20, 8); g.lineTo(30, 18); }
@@ -510,7 +510,7 @@ export function createSparks() {
       g.textAlign = 'center'; g.lineJoin = 'round';
       for (const q of texts) {
         g.globalAlpha = Math.min(1, q.t / 20);
-        g.font = `${q.big ? 20 : 12}px "Lilita One", Nunito, sans-serif`;
+        g.font = `${q.big ? 20 : 12}px "Lilita One", Jua, Nunito, sans-serif`;
         g.strokeStyle = C.ink; g.lineWidth = q.big ? 5 : 3.4; g.strokeText(q.s, q.x, q.y);
         g.fillStyle = q.big ? '#ffe14d' : C.cream; g.fillText(q.s, q.x, q.y);
       }

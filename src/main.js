@@ -11,14 +11,16 @@ import * as audio from './audio.js';
 import { setMusic, tempo } from './music.js';
 import { keepGame, keptGame, reach, reachedWorld } from './save.js';
 import * as online from './online.js';
+import { LANGS, current, num, pickLang, setLang, t, translatePage } from './lang.js';
 import { platform, findUpdate, apkUrl, APP_VERSION } from './install.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage'), ctx = stage.getContext('2d', { alpha: false });
 const KEY = 'seifenwerk'; // alter Arbeitstitel; bleibt, damit gespeicherte Fortschritte erhalten sind
-const store = { size: 100, swap: false, sound: true, music: true, vib: true, spring: false, design: '', best: 0, tips: 0, god: true };
+const store = { size: 100, swap: false, sound: true, music: true, vib: true, spring: false, design: '', lang: '', best: 0, tips: 0, god: true };
 try { Object.assign(store, JSON.parse(localStorage.getItem(KEY)) ?? {}); } catch { /* kein Speicher: Startwerte */ }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch { /* geht auch ohne */ } };
+setLang(pickLang(store.lang, navigator.language)); translatePage(document);
 
 const demo = () => { const g = newGame(Date.now(), { room: Math.floor(Math.random() * 9) }); g.player.hearts = 99; return g; };
 let game = demo(), mode = 'title', device = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys';
@@ -33,23 +35,24 @@ const input = createInput({
 });
 
 /* ---- Aufgehobene Kraft: aussuchen und auslösen ---- */
-const KRAFT = { ...POWERS, fire: { name: 'Feuer', text: `${CHEST_FIRE} Feuerkugeln, treffen Endgegner besonders stark` } };
+const KRAFT = { ...POWERS, fire: { name: 'Feuer', text: '{0} Feuerkugeln, treffen Endgegner besonders stark' } };
+const kraft = (kind) => t(KRAFT[kind].name);
 const icon = (cv, kind) => { cv.width = cv.height = 88; const g = cv.getContext('2d'); g.scale(4, 4); art.badge(g, kind, 11, 10.6, 10); };
 const showPower = () => !!game.held && mode === 'play' && !game.bonus;
 let powerShown = '';
 function powerButton() {
   const b = $('powerBtn'), key = showPower() ? game.held : '';
   b.classList.toggle('glow', game.bosses.length > 0);
-  if (key === powerShown) return;
-  powerShown = key; b.hidden = !key;
-  if (key) { icon(b.querySelector('canvas'), key); b.title = b.ariaLabel = `Kraft auslösen: ${KRAFT[key].name}`; }
+  if (key + current() === powerShown) return;
+  powerShown = key + current(); b.hidden = !key;
+  if (key) { icon(b.querySelector('canvas'), key); b.title = b.ariaLabel = t('Kraft auslösen: {0}', kraft(key)); }
   layout();
 }
 $('powerBtn').onclick = () => { input.power(); $('powerBtn').blur(); };
 let pickAt = 0;
 for (const kind of CHOICES) {
   const b = document.createElement('button'), cv = document.createElement('canvas'), name = document.createElement('b'), text = document.createElement('small');
-  icon(cv, kind); name.textContent = KRAFT[kind].name; text.textContent = KRAFT[kind].text; b.dataset.kind = kind;
+  icon(cv, kind); b.dataset.kind = kind;
   b.append(cv, name, text);
   b.onclick = () => {
     if (mode !== 'pick' || performance.now() - pickAt < 600) return; // der Daumen war noch beim Spielen
@@ -60,8 +63,12 @@ for (const kind of CHOICES) {
 }
 function openPick() {
   pickAt = performance.now();
-  $('pickNote').textContent = game.held ? `Du hast noch: ${KRAFT[game.held].name}. Eine neue Kraft ersetzt sie.` : '';
-  for (const b of $('choices').children) b.classList.toggle('on', b.dataset.kind === game.held);
+  $('pickNote').textContent = game.held ? t('Du hast noch: {0}. Eine neue Kraft ersetzt sie.', kraft(game.held)) : '';
+  for (const b of $('choices').children) {
+    const { kind } = b.dataset;
+    b.classList.toggle('on', kind === game.held);
+    b.querySelector('b').textContent = kraft(kind); b.querySelector('small').textContent = t(KRAFT[kind].text, CHEST_FIRE);
+  }
   setMode('pick'); keepNow();
 }
 /** Auswahl mit Pfeiltasten oder Gamepad; 0 = nehmen. */
@@ -106,7 +113,7 @@ function layout(strip = 0) {
   pads = { ...at, power: showPower() ? at.power : null };
   const power = touch ? at.power : { x: w - 40, y: 96 + top }; // ohne Touch unter der Pausentaste
   $('powerBtn').style.left = `${power.x}px`; $('powerBtn').style.top = `${power.y}px`; $('powerBtn').style.pointerEvents = touch ? 'none' : '';
-  $('powerBtn').querySelector('span').textContent = touch ? 'Kraft' : 'E';
+  $('powerBtn').querySelector('span').textContent = touch ? t('Kraft') : 'E';
   if (game.order && mode !== 'title') { // die Farbreihenfolge steht außerhalb des Spielfelds
     const taken = [...(touch ? [at.jump, at.blow, at.stick] : []), ...(showPower() ? [{ ...power, r: 29 * (touch ? at.k : k) + 6 }] : [])];
     view.bar = strip ? { x: w / 2, y: under + strip / 2, k: 1.2 } : placeBar({ w, h, portrait, under, side: x, top, ...art.orderSize(game.order), pads: taken });
@@ -116,8 +123,8 @@ function layout(strip = 0) {
   $('touch').hidden = !(touch && mode === 'play');
   input.setPads(pads, store.swap);
   $('keys').textContent = touch
-    ? 'Links ziehen zum Laufen, rechts springen und pusten.'
-    : 'Laufen: A/D oder Pfeile. Springen: W oder Pfeil hoch. Pusten: Leertaste oder Enter. Kraft: E.';
+    ? t('Links ziehen zum Laufen, rechts springen und pusten.')
+    : t('Laufen: A/D oder Pfeile. Springen: W oder Pfeil hoch. Pusten: Leertaste oder Enter. Kraft: E.');
 
   paint();
 }
@@ -139,7 +146,7 @@ function controls() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (game.order && view.bar && mode !== 'title' && !slide) art.orderBar(ctx, game.order, game.tick - game.order.since, game.tick, { x: x + W / 2 * s, y: y + 104 * s, k: 2 * s }, view.bar);
   if ($('touch').hidden || !input.shown()) return;
-  art.drawPads(ctx, pads, input.shown());
+  art.drawPads(ctx, pads, input.shown(), [t('Pusten'), t('Springen')]);
 }
 
 function draw() {
@@ -188,10 +195,10 @@ function hud() {
   if (key === shown) return;
   shown = key;
   $('hearts').innerHTML = Array.from({ length: Math.max(HEARTS, game.player.hearts) }, (_, i) => HEART(i < game.player.hearts)).join('');
-  $('hearts').ariaLabel = `${game.player.hearts} Herzen`;
-  $('score').textContent = game.score.toLocaleString('de-DE');
-  $('life').innerHTML = `${HEART(true)}<span>bei ${lifeAt(game.lives ?? 0).toLocaleString('de-DE')}</span>`;
-  $('round').textContent = (design ? 'Test: ' : '') + (game.bonus ? 'Geheimraum' : `Raum ${game.room + 1}/${ROOMS.length}`);
+  $('hearts').ariaLabel = t('{0} Herzen', game.player.hearts);
+  $('score').textContent = num(game.score);
+  $('life').innerHTML = `${HEART(true)}<span>${t('bei {0}', num(lifeAt(game.lives ?? 0)))}</span>`;
+  $('round').textContent = (design ? `${t('Test:')} ` : '') + (game.bonus ? t('Geheimraum') : t('Raum {0}/{1}', game.room + 1, ROOMS.length));
 }
 
 const buzz = (ms) => { if (store.vib && device === 'touch') try { navigator.vibrate?.(ms); } catch { /* nicht erlaubt */ } };
@@ -202,13 +209,13 @@ function react(ev) {
   if (ev.type === 'burst') sparks.burst(ev.x, ev.y, 7, ev.r, shine);
   if (ev.type === 'pop') {
     sparks.burst(ev.x, ev.y, 10 + ev.n * 5, ev.r, [...shine, '#ffd766']);
-    if (ev.points) sparks.text(ev.x, ev.y, ev.points.toLocaleString('de-DE'), ev.n > 1);
+    if (ev.points) sparks.text(ev.x, ev.y, num(ev.points), ev.n > 1);
     if (real) buzz(15 + ev.n * 12);
   }
-  if (ev.type === 'merge') sparks.text(ev.x, ev.y - 22, `${ev.n} in einer Blase`, false);
-  if (ev.type === 'power') { sparks.text(W / 2, 100, `${POWERS[ev.kind].name}!`, true); sparks.text(W / 2, 114, POWERS[ev.kind].text, false); sparks.burst(ev.x, ev.y, 16, 8, ['#ffd766', '#fff3d9']); if (real) buzz(40); }
+  if (ev.type === 'merge') sparks.text(ev.x, ev.y - 22, t('{0} in einer Blase', ev.n), false);
+  if (ev.type === 'power') { sparks.text(W / 2, 100, `${t(POWERS[ev.kind].name)}!`, true); sparks.text(W / 2, 114, t(POWERS[ev.kind].text), false); sparks.burst(ev.x, ev.y, 16, 8, ['#ffd766', '#fff3d9']); if (real) buzz(40); }
   if (ev.type === 'sweep') { sparks.burst(ev.x, ev.y, 12, 6, [...shine, '#ffd766']); if (ev.points) sparks.text(ev.x, ev.y - 8, `${ev.points}`, false); }
-  if (ev.type === 'hop' && real && store.tips < 3) { store.tips++; save(); sparks.text(ev.x, ev.y - 34, 'Springen halten: weiter hüpfen', false); }
+  if (ev.type === 'hop' && real && store.tips < 3) { store.tips++; save(); sparks.text(ev.x, ev.y - 34, t('Springen halten: weiter hüpfen'), false); }
   if (ev.type === 'item') sparks.text(ev.x, ev.y - 6, `${ev.points}`, false);
   if (ev.type === 'escape') sparks.burst(ev.x, ev.y, 12, 12, ['#ff6f59', '#ffffff']);
   if (ev.type === 'hurt') { sparks.burst(ev.x, ev.y, 12, 6, ['#ff6f59', '#fff3d9']); if (real) buzz(80); }
@@ -216,41 +223,47 @@ function react(ev) {
     sparks = art.createSparks();
     if (real) {
       const y = game.order ? 142 : 92; // bei einer Farbaufgabe steht darüber groß die Reihenfolge
-      sparks.text(W / 2, y, ev.bonus ? 'Geheimraum!' : `Raum ${ev.n}`, true, 130); sparks.text(W / 2, y + 18, ev.name, false, 130);
-      if (!ev.bonus && roomOf(game).climb) { sparks.text(W / 2, 126, 'Spring an der Wand und halte Pusten:', false, 240); sparks.text(W / 2, 139, 'Blasen tragen dich hinauf', false, 240); }
-      if (!ev.bonus && roomOf(game).tub) { sparks.text(W / 2, 150, 'Puste nicht zu viel,', false, 240); sparks.text(W / 2, 163, 'sonst läuft der Zuber über', false, 240); }
+      sparks.text(W / 2, y, ev.bonus ? t('Geheimraum!') : t('Raum {0}', ev.n), true, 130); sparks.text(W / 2, y + 18, t(ev.name), false, 130);
+      if (!ev.bonus && roomOf(game).climb) { sparks.text(W / 2, 126, t('Spring an der Wand und halte Pusten:'), false, 240); sparks.text(W / 2, 139, t('Blasen tragen dich hinauf'), false, 240); }
+      if (!ev.bonus && roomOf(game).tub) { sparks.text(W / 2, 150, t('Puste nicht zu viel,'), false, 240); sparks.text(W / 2, 163, t('sonst läuft der Zuber über'), false, 240); }
     }
   }
-  if (ev.type === 'lastOne') { sparks.text(ev.x, ev.y - 22, 'Grrr!', true, 70); sparks.burst(ev.x, ev.y - 8, 12, 9, ['#ff2f45', '#ffffff']); if (real) buzz(40); }
-  if (ev.type === 'hurry') { sparks.text(W / 2, 92, 'Beeil dich!', true, 130); sparks.text(W / 2, 110, 'Alle sind jetzt wütend und schneller', false, 130); if (real) buzz(120); }
-  if (ev.type === 'crack') { sparks.burst(ev.x, ev.y, 12, 8, ['#1fd0c8', '#b4fff4', '#ffd93b']); sparks.text(ev.x, ev.y - 14, 'Knack!', false); if (real) buzz(25); }
+  if (ev.type === 'lastOne') { sparks.text(ev.x, ev.y - 22, t('Grrr!'), true, 70); sparks.burst(ev.x, ev.y - 8, 12, 9, ['#ff2f45', '#ffffff']); if (real) buzz(40); }
+  if (ev.type === 'hurry') { sparks.text(W / 2, 92, t('Beeil dich!'), true, 130); sparks.text(W / 2, 110, t('Alle sind jetzt wütend und schneller'), false, 130); if (real) buzz(120); }
+  if (ev.type === 'crack') { sparks.burst(ev.x, ev.y, 12, 8, ['#1fd0c8', '#b4fff4', '#ffd93b']); sparks.text(ev.x, ev.y - 14, t('Knack!'), false); if (real) buzz(25); }
   if (ev.type === 'letter') sparks.text(ev.x, ev.y - 12, ev.letter, true);
-  if (ev.type === 'word') { sparks.text(W / 2, 92, 'SAUBER!', true, 110); sparks.text(W / 2, 110, `Extraherz und ${ev.points.toLocaleString('de-DE')} Punkte`, false, 110); }
-  if (ev.type === 'life') { sparks.text(W / 2, 140, 'Extraherz!', true, 110); sparks.text(W / 2, 156, `für ${ev.points.toLocaleString('de-DE')} Punkte`, false, 110); sparks.burst(game.player.x, game.player.y - 14, 16, 10, ['#ff3d64', '#ffffff', '#ffd93b']); if (real) buzz(60); }
-  if (ev.type === 'rainAll') { sparks.text(W / 2, 92, 'Alles gesammelt!', true); sparks.text(W / 2, 110, `${ev.points.toLocaleString('de-DE')} extra`, false); }
-  if (ev.type === 'orderStep' && ev.n < game.order.kinds.length) { sparks.text(W / 2, 60, 'Super! Jetzt die nächste Farbe', false, 110); if (real) buzz(40); }
-  if (ev.type === 'orderFail') sparks.text(W / 2, 60, 'Das war die falsche Farbe', false, 110);
-  if (ev.type === 'chest') { sparks.text(W / 2, 122, 'Hol dir die Truhe!', false, 150); sparks.burst(ev.x, ev.y, 20, 12, ['#ffd93b', '#ffffff', '#ff9be0']); }
-  if (ev.type === 'chestOpen') { sparks.text(W / 2, 92, 'Schatz!', true, 110); sparks.text(W / 2, 110, `${ev.points.toLocaleString('de-DE')} Punkte und eine Kraft`, false, 110); sparks.burst(ev.x, ev.y, 34, 12, ['#ffd93b', '#ff3d64', '#ffffff', '#35b6ff']); if (real) buzz(120); }
-  if (ev.type === 'chain') { sparks.text(ev.x, ev.y - 20, `Kette ${ev.n}`, ev.n > 4); if (real) buzz(20 + ev.n * 6); }
-  if (ev.type === 'freed') { sparks.burst(ev.x, ev.y, 14, ev.r, ['#ff2f45', '#ffffff']); sparks.text(ev.x, ev.y - 22, 'Noch nicht dran!', false, 90); if (real) buzz(60); }
-  if (ev.type === 'overflow') { sparks.text(ev.x, ev.y - 26, 'Übergelaufen!', false, 100); sparks.burst(ev.x, ev.y, 26, 14, ['#ffffff', '#b9f1ff', '#ffc4ec']); if (real) buzz(80); }
-  if (ev.type === 'tubClean') sparks.text(W / 2, 128, `Sparsam gepustet: ${ev.points.toLocaleString('de-DE')} extra`, false, 150);
-  if (ev.type === 'picked') sparks.text(W / 2, 128, `${KRAFT[ev.kind].name} aufgehoben`, false, 130);
-  if (ev.type === 'unleash') { sparks.text(W / 2, 92, `${KRAFT[ev.kind].name}!`, true, 110); sparks.text(W / 2, 110, ev.kind === 'fire' ? 'Pusten schießt Feuer' : 'Gilt für den ganzen Raum', false, 110); sparks.burst(ev.x, ev.y, 34, 14, ['#ffd93b', '#8a4dff', '#ffffff']); if (real) buzz(100); }
+  if (ev.type === 'word') { sparks.text(W / 2, 92, 'SAUBER!', true, 110); sparks.text(W / 2, 110, t('Extraherz und {0} Punkte', num(ev.points)), false, 110); }
+  if (ev.type === 'life') { sparks.text(W / 2, 140, t('Extraherz!'), true, 110); sparks.text(W / 2, 156, t('für {0} Punkte', num(ev.points)), false, 110); sparks.burst(game.player.x, game.player.y - 14, 16, 10, ['#ff3d64', '#ffffff', '#ffd93b']); if (real) buzz(60); }
+  if (ev.type === 'rainAll') { sparks.text(W / 2, 92, t('Alles gesammelt!'), true); sparks.text(W / 2, 110, t('{0} extra', num(ev.points)), false); }
+  if (ev.type === 'orderStep' && ev.n < game.order.kinds.length) { sparks.text(W / 2, 60, t('Super! Jetzt die nächste Farbe'), false, 110); if (real) buzz(40); }
+  if (ev.type === 'orderFail') sparks.text(W / 2, 60, t('Das war die falsche Farbe'), false, 110);
+  if (ev.type === 'chest') { sparks.text(W / 2, 122, t('Hol dir die Truhe!'), false, 150); sparks.burst(ev.x, ev.y, 20, 12, ['#ffd93b', '#ffffff', '#ff9be0']); }
+  if (ev.type === 'chestOpen') { sparks.text(W / 2, 92, t('Schatz!'), true, 110); sparks.text(W / 2, 110, t('{0} Punkte und eine Kraft', num(ev.points)), false, 110); sparks.burst(ev.x, ev.y, 34, 12, ['#ffd93b', '#ff3d64', '#ffffff', '#35b6ff']); if (real) buzz(120); }
+  if (ev.type === 'chain') { sparks.text(ev.x, ev.y - 20, t('Kette {0}', ev.n), ev.n > 4); if (real) buzz(20 + ev.n * 6); }
+  if (ev.type === 'freed') { sparks.burst(ev.x, ev.y, 14, ev.r, ['#ff2f45', '#ffffff']); sparks.text(ev.x, ev.y - 22, t('Noch nicht dran!'), false, 90); if (real) buzz(60); }
+  if (ev.type === 'overflow') { sparks.text(ev.x, ev.y - 26, t('Übergelaufen!'), false, 100); sparks.burst(ev.x, ev.y, 26, 14, ['#ffffff', '#b9f1ff', '#ffc4ec']); if (real) buzz(80); }
+  if (ev.type === 'tubClean') sparks.text(W / 2, 128, t('Sparsam gepustet: {0} extra', num(ev.points)), false, 150);
+  if (ev.type === 'picked') sparks.text(W / 2, 128, t('{0} aufgehoben', kraft(ev.kind)), false, 130);
+  if (ev.type === 'unleash') { sparks.text(W / 2, 92, `${kraft(ev.kind)}!`, true, 110); sparks.text(W / 2, 110, ev.kind === 'fire' ? t('Pusten schießt Feuer') : t('Gilt für den ganzen Raum'), false, 110); sparks.burst(ev.x, ev.y, 34, 14, ['#ffd93b', '#8a4dff', '#ffffff']); if (real) buzz(100); }
   if (ev.type === 'strike') for (let i = 0; i < 4; i++) sparks.burst(ev.x, ev.y - i * 14, 5, 3, ['#ffe600', '#ffffff']);
   if (ev.type === 'clink') sparks.burst(ev.x, ev.y, 5, 6, ['#ffd93b', '#ffffff']);
   if (ev.type === 'fizzle') sparks.burst(ev.x, ev.y, 8, 10, ['#ff9a2e', '#b9a7a0']);
   if (ev.type === 'foam') sparks.burst(ev.x, ev.y, 6, 20, ['#ffffff', '#b9f1ff']);
-  if (ev.type === 'fires') { sparks.text(W / 2, 100, 'Feuer!', true); sparks.text(W / 2, 114, 'Pusten schießt auf den Endgegner', false); sparks.burst(ev.x, ev.y, 16, 8, ['#ff4a2e', '#ffd93b']); if (real) buzz(40); }
+  if (ev.type === 'fires') { sparks.text(W / 2, 100, t('Feuer!'), true); sparks.text(W / 2, 114, t('Pusten schießt auf den Endgegner'), false); sparks.burst(ev.x, ev.y, 16, 8, ['#ff4a2e', '#ffd93b']); if (real) buzz(40); }
   if (ev.type === 'vanish') sparks.burst(ev.x, ev.y, 18, 18, ['#ffffff', '#cfc4ff']);
-  if (ev.type === 'bossHeld') { sparks.text(W / 2, 92, 'Eingeschäumt!', true, 90); sparks.text(W / 2, 110, 'Spring hinein!', false, 90); }
-  if (ev.type === 'bossPop') { sparks.burst(ev.x, ev.y, 34, ev.r, ['#ff3b5c', '#ffd93b', '#4fd35f', '#35b6ff', '#ffffff']); sparks.text(ev.x, ev.y, ev.points.toLocaleString('de-DE'), true); if (real) buzz(150); }
-  if (ev.type === 'clear' && real && !design && ev.world && reach(game.room + 1)) sparks.text(W / 2, 120, `Neuer Startpunkt: Raum ${game.room + 2}`, false, 200);
-  if (ev.type === 'clear') sparks.text(W / 2, 100, ev.world ? `Welt ${ev.world} geschafft!` : game.skip ? 'Hui!' : game.bonus ? 'Weiter geht es!' : 'Sauber!', true);
+  if (ev.type === 'bossHeld') { sparks.text(W / 2, 92, t('Eingeschäumt!'), true, 90); sparks.text(W / 2, 110, t('Spring hinein!'), false, 90); }
+  if (ev.type === 'bossPop') { sparks.burst(ev.x, ev.y, 34, ev.r, ['#ff3b5c', '#ffd93b', '#4fd35f', '#35b6ff', '#ffffff']); sparks.text(ev.x, ev.y, num(ev.points), true); if (real) buzz(150); }
+  if (ev.type === 'clear' && real && !design && ev.world && reach(game.room + 1)) sparks.text(W / 2, 120, t('Neuer Startpunkt: Raum {0}', game.room + 2), false, 200);
+  if (ev.type === 'clear') sparks.text(W / 2, 100, ev.world ? t('Welt {0} geschafft!', ev.world) : game.skip ? t('Hui!') : game.bonus ? t('Weiter geht es!') : t('Sauber!'), true);
 }
 
 /* ---- Menüs ---- */
+let askedFresh = false; // „Neues Spiel“ fragt erst nach
+function titleText() {
+  const kept = keptGame();
+  $('start').textContent = kept ? t('Weiter in Raum {0}', kept.room + 1) : t('Spielen');
+  $('fresh').hidden = !kept; $('fresh').textContent = t('Neues Spiel'); askedFresh = false;
+}
 function setMode(m) {
   mode = m;
   for (const id of ['title', 'pick', 'pause', 'end', 'help', 'design', 'apk', 'top']) $(id).hidden = id !== m;
@@ -258,11 +271,7 @@ function setMode(m) {
   input.setActive(m === 'play');
   document.activeElement?.blur?.();
   setMusic(store.music && m === 'play');
-  if (m === 'title') {
-    const kept = keptGame();
-    $('start').textContent = kept ? `Weiter in Raum ${kept.room + 1}` : 'Spielen';
-    $('fresh').hidden = !kept; $('fresh').textContent = 'Neues Spiel';
-  }
+  if (m === 'title') titleText();
   layout();
   shown = ''; hud();
 }
@@ -281,11 +290,11 @@ const worldStart = () => (game.phase === 'won' ? 0 : game.room - (game.room % PE
 /** Neu am Anfang der Welt, in der es zu Ende ging, ohne Punkte und mit drei Herzen; im Design-Modus wieder im selben Raum. */
 const again = () => start(newGame(Date.now(), design ? (game.phase !== 'won' ? { ...game.entry, god: game.god } : { god: game.god }) : { room: worldStart() }));
 /** Startpunkt wählen: der Anfang jeder erreichten Welt. */
-function openWorlds(note = 'Du beginnst mit drei Herzen und null Punkten.') {
+function openWorlds(note = t('Du beginnst mit drei Herzen und null Punkten.')) {
   $('worldNote').textContent = note;
   $('worldList').replaceChildren(...WORLDS.slice(0, reachedWorld() + 1).map((title, i) => {
     const b = document.createElement('button'), name = document.createElement('span'), at = document.createElement('small');
-    name.textContent = `Welt ${i + 1}: ${title}`; at.textContent = `ab Raum ${i * PER_WORLD + 1}`;
+    name.textContent = t('Welt {0}: {1}', i + 1, t(title)); at.textContent = t('ab Raum {0}', i * PER_WORLD + 1);
     b.classList.toggle('on', i === reachedWorld());
     b.append(name, at);
     b.onclick = () => { $('worlds').hidden = true; design = false; start(newGame(Date.now(), { room: i * PER_WORLD })); };
@@ -297,7 +306,8 @@ $('closeWorlds').onclick = () => { $('worlds').hidden = true; };
 $('other').onclick = () => openWorlds();
 /** Design-Modus: beliebigen Raum testen. */
 function test(room) { design = true; start(newGame(Date.now(), { room, god: store.god })); }
-function openPause() { $('designBox').hidden = !design || mode === 'title'; back = mode; $('restart').hidden = !design || mode === 'title'; $('leave').hidden = mode === 'title'; $('kept').hidden = design || mode === 'title'; $('pause').querySelector('h2').textContent = mode === 'title' ? 'Einstellungen' : 'Pause'; $('resume').textContent = mode === 'title' ? 'Fertig' : 'Weiter'; setMode('pause'); autosave(); }
+const pauseText = () => { $('pause').querySelector('h2').textContent = back === 'title' ? t('Einstellungen') : t('Pause'); $('resume').textContent = back === 'title' ? t('Fertig') : t('Weiter'); };
+function openPause() { $('designBox').hidden = !design || mode === 'title'; back = mode; $('restart').hidden = !design || mode === 'title'; $('leave').hidden = mode === 'title'; $('kept').hidden = design || mode === 'title'; pauseText(); setMode('pause'); autosave(); }
 function resume() { audio.unlock(); setMode(back); }
 /** Rekord merken und in die Bestenliste schicken, auch wenn jemand mitten im Spiel aufhört. */
 function keepScore() {
@@ -315,11 +325,11 @@ function cheer() {
 }
 function finish() {
   const won = game.phase === 'won', record = keepScore();
-  $('endHead').textContent = won ? 'Die Seifenfabrik ist sauber!' : cheer();
-  $('endText').textContent = `${game.score.toLocaleString('de-DE')} Punkte. ` +
-    (record ? 'Das ist dein neuer Rekord. ' : `Dein Rekord: ${store.best.toLocaleString('de-DE')}. `) +
-    (game.best ? `Vollste Blase: ${game.best}.` : 'Tipp: Spring in die vollen Blasen.');
-  $('again').textContent = design && !won ? `Raum ${game.room + 1} nochmal` : `Nochmal ab Raum ${worldStart() + 1}`;
+  $('endHead').textContent = won ? t('Die Seifenfabrik ist sauber!') : t(cheer());
+  $('endText').textContent = `${t('{0} Punkte.', num(game.score))} ` +
+    (`${record ? t('Das ist dein neuer Rekord.') : t('Dein Rekord: {0}.', num(store.best))} `) +
+    (game.best ? t('Vollste Blase: {0}.', game.best) : t('Tipp: Spring in die vollen Blasen.'));
+  $('again').textContent = design && !won ? t('Raum {0} nochmal', game.room + 1) : t('Nochmal ab Raum {0}', worldStart() + 1);
   $('other').hidden = design || !reachedWorld();
   setMode('end');
 }
@@ -331,15 +341,15 @@ $('start').onclick = () => {
   start(kept ?? newGame(Date.now()));
 };
 $('fresh').onclick = () => { // erst nachfragen, denn der alte Spielstand geht verloren
-  if (reachedWorld()) { openWorlds(`Du beginnst mit drei Herzen und null Punkten. Dein Spiel in Raum ${keptGame().room + 1} geht dabei verloren.`); return; }
-  if ($('fresh').textContent === 'Neues Spiel') { $('fresh').textContent = 'Wirklich neu anfangen?'; return; }
+  if (reachedWorld()) { openWorlds(t('Du beginnst mit drei Herzen und null Punkten. Dein Spiel in Raum {0} geht dabei verloren.', keptGame().room + 1)); return; }
+  if (!askedFresh) { askedFresh = true; $('fresh').textContent = t('Wirklich neu anfangen?'); return; }
   design = false; start(newGame(Date.now()));
 };
 $('again').onclick = $('restart').onclick = again;
 $('leave').onclick = () => { keepScore(); autosave(); slide = null; game = demo(); setMode('title'); };
 $('openDesign').onclick = () => {
   if (!$('designList').children.length) ROOMS.forEach((r, i) => { // Vorschaubilder mit allen Wesen
-    if (i % PER_WORLD === 0) { const h = document.createElement('h3'); h.textContent = `Welt ${i / PER_WORLD + 1}: ${WORLDS[i / PER_WORLD]}`; $('designList').append(h); }
+    if (i % PER_WORLD === 0) { const h = document.createElement('h3'); h.textContent = t('Welt {0}: {1}', i / PER_WORLD + 1, t(WORLDS[i / PER_WORLD])); $('designList').append(h); }
     const b = document.createElement('button'), cv = document.createElement('canvas'), g = cv.getContext('2d'), name = document.createElement('span');
     cv.width = W; cv.height = H; art.paintRoom(g, r);
     const s = newGame(1, { room: i });
@@ -347,7 +357,7 @@ $('openDesign').onclick = () => {
     for (const e of s.enemies) art.drawBeing(g, { ...e, wait: 0 }, 9);
     for (const q of s.bosses) bossArt.drawBoss(g, q, 9);
     art.otter(g, s.player, 9);
-    name.textContent = `${i + 1} ${r.name}`;
+    name.textContent = `${i + 1} ${t(r.name)}`;
     b.append(cv, name); b.onclick = () => test(i);
     $('designList').append(b);
   });
@@ -371,7 +381,7 @@ for (const id of ['god', 'god2']) { $(id).checked = store.god; $(id).onchange = 
 for (const [kind, p] of Object.entries(POWERS)) { // im Test jedes Werkzeug sofort holen
   const b = document.createElement('button'), cv = document.createElement('canvas');
   cv.width = cv.height = 88; const g = cv.getContext('2d'); g.scale(4, 4); art.badge(g, kind, 11, 10.6, 10);
-  b.title = b.ariaLabel = p.name; b.append(cv);
+  b.dataset.kind = kind; b.append(cv);
   b.onclick = () => { game.gifts.push({ id: game.nextId++, kind, x: game.player.x, y: game.player.y, life: 60 }); resume(); };
   $('getPower').append(b);
 }
@@ -379,28 +389,28 @@ for (const [kind, p] of Object.entries(POWERS)) { // im Test jedes Werkzeug sofo
 const li = (e, place) => {
   const row = document.createElement('li'), cell = (tag, cls, text) => { const c = document.createElement(tag); c.className = cls; c.textContent = text; row.append(c); };
   row.classList.toggle('me', e.me);
-  cell('span', 'place', place); cell('span', 'who', e.name); cell('span', 'points', e.score.toLocaleString('de-DE')); cell('small', '', `Raum ${e.room}`);
+  cell('span', 'place', place); cell('span', 'who', e.name); cell('span', 'points', num(e.score)); cell('small', '', t('Raum {0}', e.room));
   return row;
 };
 let asked = 0;
 async function showTop(note = '') {
   const mine = online.me(), turn = ++asked;
   $('top').hidden = false;
-  $('joinForm').hidden = !!mine.name; $('rename').hidden = $('leaveTop').hidden = !mine.name; $('joinBtn').textContent = 'Mitmachen';
-  $('topNote').textContent = note || 'Wird geladen …';
+  $('joinForm').hidden = !!mine.name; $('rename').hidden = $('leaveTop').hidden = !mine.name; $('joinBtn').textContent = t('Mitmachen');
+  $('topNote').textContent = note || t('Wird geladen …');
   try {
     await online.flush();
     const list = await online.top();
     if (turn !== asked) return; // inzwischen neu geöffnet
     $('topList').replaceChildren(...list.map((e, i) => li(e, i + 1)));
-    $('topNote').textContent = note || (!list.length ? 'Noch ist niemand eingetragen.'
-      : mine.name && !mine.score ? 'Du bist dabei. Dein Eintrag erscheint nach deinem nächsten Spiel.'
-        : online.me().open && mine.name ? 'Dein letztes Ergebnis ist noch nicht hochgeladen. Es wird später noch einmal versucht.' : '');
-  } catch { if (turn === asked) $('topNote').textContent = 'Die Bestenliste ist gerade nicht erreichbar. Bist du online?'; }
+    $('topNote').textContent = note || (!list.length ? t('Noch ist niemand eingetragen.')
+      : mine.name && !mine.score ? t('Du bist dabei. Dein Eintrag erscheint nach deinem nächsten Spiel.')
+        : online.me().open && mine.name ? t('Dein letztes Ergebnis ist noch nicht hochgeladen. Es wird später noch einmal versucht.') : '');
+  } catch { if (turn === asked) $('topNote').textContent = t('Die Bestenliste ist gerade nicht erreichbar. Bist du online?'); }
 }
 for (const b of document.querySelectorAll('.openTop')) { b.hidden = !online.enabled(); b.onclick = () => showTop(); }
 $('closeTop').onclick = () => { asked++; $('top').hidden = true; };
-$('rename').onclick = () => { $('nick').value = online.me().name ?? ''; $('joinForm').hidden = false; $('rename').hidden = true; $('joinBtn').textContent = 'Speichern'; $('nick').focus(); };
+$('rename').onclick = () => { $('nick').value = online.me().name ?? ''; $('joinForm').hidden = false; $('rename').hidden = true; $('joinBtn').textContent = t('Speichern'); $('nick').focus(); };
 $('joinForm').onsubmit = async (e) => {
   e.preventDefault();
   if (!online.cleanName($('nick').value)) return;
@@ -411,9 +421,9 @@ $('joinForm').onsubmit = async (e) => {
 };
 let sure = 0;
 $('leaveTop').onclick = async () => { // zweimal tippen, damit es nicht aus Versehen passiert
-  if (Date.now() - sure > 4000) { sure = Date.now(); $('topNote').textContent = 'Tippe noch einmal auf "Eintrag löschen", um deinen Namen und dein Ergebnis zu entfernen.'; return; }
+  if (Date.now() - sure > 4000) { sure = Date.now(); $('topNote').textContent = t('Tippe noch einmal auf "Eintrag löschen", um deinen Namen und dein Ergebnis zu entfernen.'); return; }
   sure = 0;
-  try { await online.leave(); $('nick').value = ''; showTop(); } catch { $('topNote').textContent = 'Das hat nicht geklappt. Bist du online?'; }
+  try { await online.leave(); $('nick').value = ''; showTop(); } catch { $('topNote').textContent = t('Das hat nicht geklappt. Bist du online?'); }
 };
 reach(Math.max(keptGame()?.room ?? 0, (online.me().room ?? 1) - 1, (store.open ?? 1) - 1)); // wie weit man vor den Startpunkten schon war
 if (online.enabled()) { online.flush(); addEventListener('online', () => online.flush()); }
@@ -424,20 +434,45 @@ $('toTitle').onclick = () => { slide = null; game = demo(); setMode('title'); };
 for (const id of ['spring', 'swap', 'sound', 'music', 'vib']) { $(id).checked = store[id]; $(id).onchange = () => { store[id] = $(id).checked; audio.setSound(store.sound); save(); layout(); }; }
 $('size').value = store.size; $('size').oninput = () => { store.size = +$('size').value; save(); layout(); };
 audio.setSound(store.sound);
+const helpTexts = [];
 for (const [kind, p] of Object.entries(POWERS)) { // Liste der Werkzeuge in der Hilfe
   const li = document.createElement('li'), cv = document.createElement('canvas'), name = document.createElement('b'), g = cv.getContext('2d');
   cv.width = cv.height = 88; g.scale(4, 4); art.badge(g, kind, 11, 10.6, 10);
-  name.textContent = p.name;
-  li.append(cv, name, ` ${p.text}${p.from === Infinity ? ', nur aus der Schatztruhe' : p.ticks ? `, ${p.ticks / 60} Sekunden` : ''}.`);
+  li.append(cv, name, '');
+  helpTexts.push(() => { name.textContent = t(p.name); li.lastChild.data = ` ${t(p.text)}${p.from === Infinity ? t(', nur aus der Schatztruhe') : p.ticks ? t(', {0} Sekunden', p.ticks / 60) : ''}.`; });
   $('powers').append(li);
 }
 for (const [kind, k] of Object.entries(KINDS)) { // und der Monster
   const li = document.createElement('li'), cv = document.createElement('canvas'), name = document.createElement('b'), g = cv.getContext('2d');
   cv.width = cv.height = 88; g.scale(2.7, 2.7); art.drawBeing(g, { ...make(kind, 1, 15, 1), y: 30, ground: true }, 9);
-  name.textContent = k.name;
-  li.append(cv, name, ` ${k.text}.`);
+  li.append(cv, name, '');
+  helpTexts.push(() => { name.textContent = t(k.name); li.lastChild.data = ` ${t(k.text)}.`; });
   $('monsters').append(li);
 }
+/* ---- Sprache: gilt sofort, auch mitten im Spiel ---- */
+let update = null; // Nummer einer neueren App-Version
+function updateText() {
+  if (!update) return;
+  $('install').textContent = $('apkHead').textContent = t('Update auf {0}', update);
+  $('apkNote').textContent = t('Dein Fortschritt bleibt erhalten.');
+}
+function speak() {
+  translatePage(document);
+  for (const f of helpTexts) f();
+  for (const b of $('getPower').children) b.title = b.ariaLabel = t(POWERS[b.dataset.kind].name);
+  $('designList').replaceChildren(); // wird beim nächsten Öffnen neu beschriftet
+  const other = current() === 'de' ? 'ko' : 'de';
+  $('otherLang').textContent = LANGS[other]; $('otherLang').lang = other; $('otherLang').dataset.to = other;
+  $('lang').value = current();
+  if (current() === 'ko') document.fonts?.load('20px Jua', '가'); // Schrift holen, bevor der erste Text im Raum steht
+  pauseText(); updateText(); shown = ''; hud(); layout();
+  if (mode === 'title') titleText();
+}
+function choose(l) { store.lang = l; save(); setLang(l); speak(); }
+for (const [l, name] of Object.entries(LANGS)) { const o = new Option(name, l); o.lang = l; $('lang').append(o); }
+$('lang').onchange = () => choose($('lang').value);
+$('otherLang').onclick = () => choose($('otherLang').dataset.to);
+
 addEventListener('resize', () => layout());
 document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'play') openPause(); });
 addEventListener('pagehide', autosave);
@@ -486,13 +521,12 @@ $('getApk').href = apkUrl();
 if (page && where === 'android' && !matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) $('install').hidden = false;
 if (where === 'app') findUpdate().then((v) => {
   if (!v) return;
-  $('install').textContent = $('apkHead').textContent = `Update auf ${v}`;
-  $('apkNote').textContent = 'Dein Fortschritt bleibt erhalten.';
+  update = v; updateText();
   $('getApk').href = apkUrl(v); $('install').hidden = false;
 });
 // Zurück-Taste der Android-App: true heißt erledigt, false schließt die App
 window.gameBack = () => {
-  const open = ['help', 'design', 'apk', 'top'].find((id) => !$(id).hidden);
+  const open = ['help', 'design', 'apk', 'top', 'worlds'].find((id) => !$(id).hidden);
   if (open) $(open).hidden = true;
   else if (mode === 'play') openPause();
   else if (mode === 'pause') resume();
@@ -506,7 +540,8 @@ if (page && where !== 'app') try { navigator.serviceWorker?.register('sw.js').ca
 // Beim Neuladen durch eine neue Version geht die laufende Partie pausiert weiter.
 const hot = window.claude?.hot;
 function boot(saved) {
-  if (saved?.running && saved.game?.v === VERSION) { game = saved.game; design = !!saved.design; back = 'play'; openPause(); back = 'play'; $('leave').hidden = false; $('restart').hidden = !design; $('kept').hidden = design; $('designBox').hidden = !design; $('pause').querySelector('h2').textContent = 'Pause'; $('resume').textContent = 'Weiter'; }
+  speak();
+  if (saved?.running && saved.game?.v === VERSION) { game = saved.game; design = !!saved.design; back = 'play'; openPause(); back = 'play'; $('leave').hidden = false; $('restart').hidden = !design; $('kept').hidden = design; $('designBox').hidden = !design; pauseText(); }
   else setMode('title');
   requestAnimationFrame((t) => { last = t; frame(t); });
 }
