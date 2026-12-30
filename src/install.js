@@ -1,6 +1,6 @@
 // App installieren und aktualisieren. Die Webseite bietet auf Android die APK aus downloads/ an,
 // die App fragt dieselbe Seite nach der neuesten Version. android/build.sh legt die APK dort ab.
-export const APP_VERSION = '2.13.1'; // gleich wie in package.json, ein Test prüft das
+export const APP_VERSION = '2.13.2'; // gleich wie in package.json, ein Test prüft das
 const SITE = 'https://alexander10091973.github.io/bubble-crush/';
 const APP_HOST = 'bubblecrush.invalid'; // Adresse der Spieldateien in der APK, siehe MainActivity
 
@@ -21,6 +21,9 @@ export function chromeLink(world = 0) {
   const page = `${SITE}?install=${world}`;
   return `${page.replace(/^https/, 'intent')}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(page)};end`;
 }
+
+/** Einladung zum Spiel zu zweit: öffnet das Spiel und tritt gleich bei. */
+export const inviteLink = (code) => `${SITE}?code=${code}`;
 
 /** Ist Version a neuer als b? */
 export function isNewer(a, b) {

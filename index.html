@@ -67,6 +67,7 @@
     <label><input type="checkbox" id="sound"> Geräusche</label>
     <label><input type="checkbox" id="vib"> Vibration, falls das Gerät sie kann</label>
     <div class="row"><button id="resume" class="main">Weiter</button><button id="pauseHelp">Hilfe</button><button id="restart">Raum neu</button><button id="leave">Titelbild</button></div>
+    <p id="pauseCode" class="note" hidden></p>
     <p id="kept" class="note">Dein Spiel ist gespeichert. Du kannst jederzeit aufhören und später hier weiterspielen.</p>
   </div>
 </div>
@@ -121,6 +122,11 @@
     <h2>Zu zweit spielen</h2>
     <p id="duoNote" role="status"></p>
     <p id="duoCode" hidden></p>
+    <ol id="duoSteps" hidden>
+      <li>Schick deinem Mitspieler die Einladung. Er tippt auf seinem Gerät auf den Link und ist dabei.</li>
+      <li>Oder er öffnet das Spiel selbst, tippt auf Zu zweit, dann auf Mitspielen und gibt den Code ein.</li>
+      <li>Du kannst schon losspielen. Er kommt dann einfach dazu, der Code gilt weiter. Er steht auch in der Pause.</li>
+    </ol>
     <ul id="duoHow" hidden>
       <li><b>Otter 1, rotes Halstuch</b> <span>Laufen: A und D. Springen: W. Pusten: Leertaste oder S. Kraft: E.</span></li>
       <li><b>Otter 2, blaues Halstuch</b> <span>Laufen: Pfeil links und rechts. Springen: Pfeil hoch. Pusten: Enter oder Pfeil runter. Kraft: Rücktaste.</span></li>
@@ -130,7 +136,7 @@
       <label for="duoIn">Code</label>
       <div class="field"><input id="duoIn" inputmode="numeric" maxlength="5" autocomplete="off" enterkeyhint="go" required><button class="main">Verbinden</button></div>
     </form>
-    <div class="row"><button id="duoHost" class="main" hidden>Spiel eröffnen</button><button id="duoJoin" class="main" hidden>Mitspielen</button><button id="duoKeys" hidden>An einer Tastatur</button><button id="duoGo" class="main" hidden></button><button id="duoFresh" hidden>Neues Spiel</button><button id="duoAlone" class="main" hidden>Allein weiterspielen</button><button id="duoClose"></button></div>
+    <div class="row"><button id="duoSend" class="main" hidden>Einladung schicken</button><button id="duoHost" class="main" hidden>Spiel eröffnen</button><button id="duoJoin" class="main" hidden>Mitspielen</button><button id="duoKeys" hidden>An einer Tastatur</button><button id="duoGo" class="main" hidden></button><button id="duoFresh" hidden>Neues Spiel</button><button id="duoAlone" class="main" hidden>Allein weiterspielen</button><button id="duoClose"></button></div>
   </div>
 </div>
 <div class="panel" id="worlds" hidden>

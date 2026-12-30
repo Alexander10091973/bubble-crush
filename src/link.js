@@ -14,7 +14,7 @@ const small = typeof CompressionStream === 'function' && typeof Response === 'fu
 const through = (data, stream) => new Response(new Blob([data]).stream().pipeThrough(stream));
 
 /** host: true eröffnet (code null = neuer Code), sonst Beitritt mit code.
- *  on: { code(text), open(), lost(), problem('nobody' | 'offline'), say(Nachricht), sync(Nachricht) } */
+ *  on: { code(text), open(), lost(), problem('nobody' | 'blocked' | 'offline'), say(Nachricht), sync(Nachricht) } */
 export function createLink({ host, code, on }) {
   const token = word(), id = host ? null : `${PREFIX}${word()}`;
   let ws = null, pc = null, ctl = null, sync = null, peer = '', call = '', heard = 0, live = false, closed = false, dialed = 0, early = [], tries = 0, dials = 0;
@@ -27,12 +27,12 @@ export function createLink({ host, code, on }) {
     if (closed) return;
     const s = ws = new WebSocket(`${BROKER}?key=peerjs&id=${host ? PREFIX + code : id}&token=${token}&version=1.5.4`);
     s.onmessage = (e) => { if (ws === s) try { signal(JSON.parse(e.data)); } catch { /* Unsinn überhören */ } };
-    s.onclose = () => { if (ws !== s) return; ws = null; if (!live) { if (++tries > 1) on.problem('offline'); } setTimeout(connect, 2500); };
+    s.onclose = () => { if (ws !== s) return; ws = null; if (!live && !document.hidden) { if (++tries > 1) on.problem('offline'); } setTimeout(() => { if (!ws) connect(); }, 2500); };
   }
   async function signal({ type, src, payload }) {
     if (type === 'OPEN') { tries = 0; if (host) on.code(code); else dial(); }
     else if (type === 'ID-TAKEN' && host && !live) { code = newCode(); const s = ws; ws = null; s.close(); connect(); }
-    else if (type === 'EXPIRE' && !host && !live) on.problem('nobody');
+    else if (type === 'EXPIRE' && !host && !live && !pc?.remoteDescription) { on.problem('nobody'); dialed = Date.now() - REDIAL + 2500; } // bald wieder versuchen
     else if (type === 'OFFER' && host && !live) { peer = src; await answer(payload); }
     else if (src !== peer || payload?.connectionId !== call || !pc) return;
     else if (type === 'ANSWER') { await pc.setRemoteDescription(payload.sdp); await flush(); }
@@ -80,11 +80,17 @@ export function createLink({ host, code, on }) {
     if (pc === p) post('ANSWER', { sdp: p.localDescription, type: 'data', connectionId: call });
   }
 
+  // Wer den Code verschickt, wechselt kurz die App. Danach ist die Leitung zur Vermittlung oft tot, ohne dass es jemand merkt: neu anmelden.
+  const wake = () => { if (document.hidden || live || closed) return; const s = ws; ws = null; s?.close(); tries = 0; connect(); };
+  document.addEventListener('visibilitychange', wake);
   let beat = 0;
   const timer = setInterval(() => {
     if (++beat % 5 === 0 && ws?.readyState === 1) ws.send('{"type":"HEARTBEAT"}');
     if (live) { if (sync?.readyState === 'open') sync.send(''); if (Date.now() - heard > SILENT) drop(); }
-    else if (!host && ws?.readyState === 1 && Date.now() - dialed > REDIAL) { if (++dials > 1) on.problem('nobody'); dial(); }
+    else if (!host && ws?.readyState === 1 && Date.now() - dialed > REDIAL) { // gefunden, aber keine direkte Leitung, oder gar nicht gefunden
+      if (pc?.remoteDescription) on.problem('blocked'); else if (++dials > 1) on.problem('nobody');
+      dial();
+    }
   }, 1000);
   connect();
 
@@ -100,6 +106,6 @@ export function createLink({ host, code, on }) {
       const data = small && text.length > 900 ? await through(text, new CompressionStream('deflate-raw')).arrayBuffer() : text;
       if (ch.readyState === 'open') try { ch.send(data); } catch { /* zu voll: das nächste Bild kommt gleich */ }
     },
-    close() { closed = true; clearInterval(timer); const s = ws; ws = null; s?.close(); live = false; setTimeout(drop, 300); }, // ein letztes Wort geht noch hinaus
+    close() { closed = true; clearInterval(timer); document.removeEventListener('visibilitychange', wake); const s = ws; ws = null; s?.close(); live = false; setTimeout(drop, 300); }, // ein letztes Wort geht noch hinaus
   };
 }

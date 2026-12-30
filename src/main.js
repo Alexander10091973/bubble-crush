@@ -14,7 +14,7 @@ import * as online from './online.js';
 import { LANGS, current, num, pickLang, setLang, t, translatePage } from './lang.js';
 import { createHost, createGuest } from './duo.js';
 import { createLink, canLink, cleanCode, CODE_LENGTH } from './link.js';
-import { platform, findUpdate, apkUrl, isSamsung, chromeLink, APP_VERSION } from './install.js';
+import { platform, findUpdate, apkUrl, isSamsung, chromeLink, inviteLink, APP_VERSION } from './install.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage'), ctx = stage.getContext('2d', { alpha: false });
@@ -305,6 +305,7 @@ function setMode(m) {
 function start(g) {
   if (net) {
     net.running = true; net.pick = '';
+    if (net.host && !net.link.live) g.mate.gone = true; // der andere kommt später mit dem Code dazu
     if (net.host) { net.side = createHost(net.link.sync); net.link.say({ type: 'go', g }); } else net.side = createGuest(net.link.sync, g);
   }
   audio.unlock(); sparks = art.createSparks();
@@ -341,7 +342,7 @@ function test(room) { design = true; start(newGame(Date.now(), { room, god: stor
 const pauseText = () => { $('pause').querySelector('h2').textContent = back === 'title' ? t('Einstellungen') : t('Pause'); $('resume').textContent = back === 'title' ? t('Fertig') : t('Weiter'); };
 function openPause(told) {
   if (net && told !== true) net.link.say({ type: 'pause' });
-  $('designBox').hidden = !design || mode === 'title'; back = mode; $('restart').hidden = !design || mode === 'title'; $('leave').hidden = mode === 'title'; $('kept').hidden = design || mode === 'title' || (net && !net.host); pauseText(); setMode('pause'); autosave(); }
+  $('designBox').hidden = !design || mode === 'title'; back = mode; $('restart').hidden = !design || mode === 'title'; $('leave').hidden = mode === 'title'; $('kept').hidden = design || mode === 'title' || (net && !net.host); pauseText(); $('pauseCode').hidden = !net?.host || mode === 'title'; if (net?.host) $('pauseCode').textContent = t('Code für deinen Mitspieler: {0}', net.link.code); setMode('pause'); autosave(); }
 function resume(told) { if (net && told !== true) net.link.say({ type: 'resume' }); audio.unlock(); setMode(back); }
 /** Rekord merken und in die Bestenliste schicken, auch wenn jemand mitten im Spiel aufhört. */
 function keepScore() {
@@ -387,10 +388,12 @@ $('again').onclick = $('restart').onclick = again;
 /* ---- Zu zweit: eröffnen, beitreten, verlieren, wiederfinden ---- */
 let duoState = 'choose', duoHint = '';
 const DUO = { // welche Teile zu sehen sind und was darüber steht
-  choose: { show: ['duoHost', 'duoJoin', 'duoKeys'], text: () => t('Jeder spielt auf seinem eigenen Gerät. Einer eröffnet das Spiel, der andere macht mit.') },
+  choose: { show: ['duoHost', 'duoJoin', 'duoKeys'], text: () => t('Ihr braucht zwei Geräte. Auf dem einen tippst du auf Spiel eröffnen, auf dem anderen tippt dein Mitspieler auf Mitspielen.') },
   keys: { show: ['duoHow', 'duoGo', 'duoFresh'], text: () => t('Ihr sitzt zusammen an einer Tastatur:') },
-  wait: { show: ['duoCode'], text: () => t('Dein Mitspieler tippt auf Zu zweit, dann auf Mitspielen und gibt diesen Code ein:') },
+  wait: { show: ['duoCode', 'duoSteps', 'duoSend', 'duoGo', 'duoFresh'], text: () => t('Warte auf deinen Mitspieler …') },
   enter: { show: ['duoForm'], text: () => t('Gib den Code ein, der auf dem anderen Gerät steht.') },
+  seek: { show: ['duoForm'], text: () => t('Ich finde das Spiel {0} noch nicht. Ist auf dem anderen Gerät das Fenster mit dem Code offen? Ich suche weiter …', net?.link.code) },
+  blocked: { show: ['duoForm'], text: () => t('Das Spiel ist gefunden, aber die Geräte kommen nicht zueinander. Geht am besten beide ins selbe WLAN. Ich versuche es weiter …') },
   link: { show: [], text: () => t('Verbinde …') },
   joined: { show: [], text: () => t('Verbunden! Dein Mitspieler startet gleich das Spiel.') },
   ready: { show: ['duoGo', 'duoFresh'], text: () => t('Verbunden! Es kann losgehen.') },
@@ -399,7 +402,7 @@ const DUO = { // welche Teile zu sehen sind und was darüber steht
 };
 function duoText() {
   const { show, text } = DUO[duoState], kept = keptGame(true);
-  for (const id of ['duoCode', 'duoForm', 'duoHost', 'duoJoin', 'duoGo', 'duoFresh', 'duoAlone', 'duoKeys', 'duoHow']) $(id).hidden = !show.includes(id);
+  for (const id of ['duoCode', 'duoForm', 'duoHost', 'duoJoin', 'duoGo', 'duoFresh', 'duoAlone', 'duoKeys', 'duoHow', 'duoSteps', 'duoSend']) $(id).hidden = !show.includes(id);
   if (net && !net.host) $('duoAlone').hidden = true;
   if (device === 'touch') $('duoKeys').hidden = true; // ohne Tastatur zu eng
   $('duoFresh').hidden ||= !kept;
@@ -410,17 +413,18 @@ function duoText() {
 function showDuo(state, hint = '') { duoState = state; duoHint = hint; if (mode !== 'duo') setMode('duo'); duoText(); }
 /** Verbindung beenden, dem anderen Bescheid sagen. */
 function hangUp() { setLocal(false); const { link } = net ?? {}; net = null; link?.say({ type: 'bye' }); link?.close(); }
+let ownCode = ''; // zuletzt hier eröffnet
 function call(host, code) {
   hangUp();
   const mine = net = { host, running: false, side: null, pick: '' }, only = (fn) => (...a) => { if (net === mine) fn(...a); };
   mine.link = createLink({ host, code, on: {
-    code: only((c) => { $('duoCode').textContent = c; }),
+    code: only((c) => { $('duoCode').textContent = ownCode = c; }),
     open: only(() => mine.link.say({ type: 'hello', version: APP_VERSION })),
     lost: only(() => { if (mode === 'duo' && duoState === 'left') return; if (mine.running) { autosave(); showDuo('lost'); } else showDuo(host ? 'wait' : 'link'); }),
     problem: only((why) => {
       if (mine.running) return; // im Spiel wird einfach weiter versucht
       if (why === 'offline') { showDuo(duoState, 'Keine Verbindung. Bist du online?'); return; }
-      hangUp(); showDuo('enter', 'Zu diesem Code gibt es gerade kein Spiel.');
+      if (['link', 'seek', 'blocked'].includes(duoState)) showDuo(why === 'blocked' ? 'blocked' : 'seek'); // weitersuchen, vielleicht verschickt der andere gerade noch den Code
     }),
     say: only(hear),
     sync: only((m) => mine.side?.receive(m)),
@@ -435,6 +439,7 @@ function hear(m) {
     if (game.mate.gone) Object.assign(game.mate, { gone: false, x: game.player.x, y: game.player.y, vx: 0, vy: 0 });
     for (const p of otters()) p.safe = Math.max(p.safe, 150);
     game.events = []; start(game);
+    sparks.text(W / 2, 92, t('Dein Mitspieler ist da!'), true, 110);
   } else if (m.type === 'go' && !net.host) { design = false; $('worlds').hidden = $('help').hidden = true; start(m.g); }
   else if (m.type === 'pause' && (mode === 'play' || mode === 'pick')) openPause(true);
   else if (m.type === 'resume' && mode === 'pause') resume(true);
@@ -444,14 +449,24 @@ function hear(m) {
 }
 $('openDuo').hidden = !canLink();
 $('openDuo').onclick = () => showDuo('choose');
-$('duoHost').onclick = () => { audio.unlock(); $('duoCode').textContent = '…'; call(true); showDuo('wait'); };
+$('duoHost').onclick = () => { audio.unlock(); ownCode = ''; $('duoCode').textContent = '…'; call(true); showDuo('wait'); };
 $('duoKeys').onclick = () => { hangUp(); setLocal(true); showDuo('keys'); $('duoGo').focus(); };
 $('duoJoin').onclick = () => { showDuo('enter'); $('duoIn').focus(); };
 $('duoForm').onsubmit = (e) => {
   e.preventDefault();
   const code = cleanCode($('duoIn').value);
   if (code.length !== CODE_LENGTH) return;
-  audio.unlock(); $('duoIn').blur(); call(false, code); showDuo('link');
+  audio.unlock(); $('duoIn').blur();
+  if (code === ownCode) { call(true, code); $('duoCode').textContent = code; showDuo('wait', 'Diesen Code hast du selbst eröffnet. Er gehört auf das andere Gerät.'); return; }
+  call(false, code); showDuo('link');
+};
+$('duoSend').onclick = async () => {
+  const url = inviteLink(ownCode), text = t('Spiel mit mir Bubble Crush! Code: {0}', ownCode);
+  if (!ownCode) return;
+  try {
+    if (navigator.share) await navigator.share({ text, url });
+    else { await navigator.clipboard.writeText(`${text} ${url}`); showDuo('wait', 'Die Einladung ist kopiert. Füge sie in eine Nachricht ein.'); }
+  } catch (e) { if (e.name !== 'AbortError') showDuo('wait', 'Das Teilen geht hier nicht. Sag deinem Mitspieler einfach den Code.'); }
 };
 $('duoGo').onclick = () => { design = false; const kept = keptGame(true); if (kept) { for (const p of [kept.player, kept.mate]) p.safe = Math.max(p.safe, 120); kept.events = []; start(kept); } else if (reachedWorld()) openWorlds(); else start(fresh()); };
 $('duoFresh').onclick = () => { if (reachedWorld()) openWorlds(); else { design = false; start(fresh()); } };
@@ -654,6 +669,8 @@ $('closeApk').onclick = () => { $('apk').hidden = true; };
 $('getApk').href = apkUrl();
 if (page && where === 'android' && !matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) $('install').hidden = false;
 let invited = false;
+const joinCode = cleanCode(new URLSearchParams(location.search).get('code') ?? ''); // Einladung zu zweit
+if (joinCode) history.replaceState(null, '', location.pathname);
 const sent = new URLSearchParams(location.search).get('install'); // aus dem Samsung-Browser hierher geschickt
 if (page && sent !== null) {
   if (/^[0-4]$/.test(sent)) reach(sent * PER_WORLD);
@@ -684,7 +701,7 @@ const hot = window.claude?.hot;
 function boot(saved) {
   speak();
   if (saved?.running && saved.game?.v === VERSION) { game = saved.game; design = !!saved.design; back = 'play'; openPause(); back = 'play'; $('leave').hidden = false; $('restart').hidden = !design; $('kept').hidden = design; $('designBox').hidden = !design; pauseText(); }
-  else { setMode('title'); if (invited) showInstall(); }
+  else { setMode('title'); if (invited) showInstall(); if (joinCode.length === CODE_LENGTH && canLink()) { $('duoIn').value = joinCode; call(false, joinCode); showDuo('link'); } }
   requestAnimationFrame((t) => { last = t; frame(t); });
 }
 hot?.snapshot?.(() => ({ game, design, running: mode === 'play' || (mode === 'pause' && back === 'play') }));
