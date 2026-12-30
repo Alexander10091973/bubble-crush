@@ -152,34 +152,39 @@ export function paintRoom(g, room) {
   }
 }
 
-export function otter(g, p, t) {
+/** Fell und Halstuch: der erste Otter braun mit Rot, der zweite golden mit Blau. */
+export const COATS = [{ fur: C.fur, dark: C.furDark, scarf: C.coral }, { fur: '#e0a13c', dark: '#a8651a', scarf: '#1f8fff' }];
+export function otter(g, p, t, coat = COATS[0]) {
   if (p.safe && p.hearts > 0 && Math.floor(t / 5) % 2) return;
   const run = p.ground && Math.abs(p.vx) > 0.2, leg = run ? Math.sin(p.walk / 3.2) : 0, bob = run ? Math.abs(leg) * 0.8 : Math.sin(t / 26) * 0.35;
   g.save(); g.translate(p.x, p.y); g.scale(p.dir * SIZE, SIZE);
   if (!p.ground) g.rotate(Math.max(-0.16, Math.min(0.2, p.vy * 0.05)));
   // Schwanz
-  g.fillStyle = C.furDark; g.beginPath(); g.moveTo(-3, -7); g.quadraticCurveTo(-10, -2 - leg, -14, -6 + leg * 1.5); g.quadraticCurveTo(-10, 0, -2, -1.5); g.fill();
+  g.fillStyle = coat.dark; g.beginPath(); g.moveTo(-3, -7); g.quadraticCurveTo(-10, -2 - leg, -14, -6 + leg * 1.5); g.quadraticCurveTo(-10, 0, -2, -1.5); g.fill();
   // Füße
   const up = p.ground ? 0 : -1.5;
-  oval(g, -2.6 - leg * 2.2, -1.2 + up, 3, 1.7); g.fillStyle = C.fur; oval(g, 2.6 + leg * 2.2, -1.2 + up, 3, 1.7);
+  oval(g, -2.6 - leg * 2.2, -1.2 + up, 3, 1.7); g.fillStyle = coat.fur; oval(g, 2.6 + leg * 2.2, -1.2 + up, 3, 1.7);
   g.translate(0, -bob);
   // Körper
-  g.fillStyle = C.fur; oval(g, 0, -6.6, 5.6, 6.2);
+  g.fillStyle = coat.fur; oval(g, 0, -6.6, 5.6, 6.2);
   g.fillStyle = C.belly; oval(g, 1.8, -5.8, 3.4, 4.7);
   // Halstuch
-  g.fillStyle = C.coral; oval(g, 0.3, -11, 5, 1.9);
+  g.fillStyle = coat.scarf; oval(g, 0.3, -11, 5, 1.9);
   g.beginPath(); g.moveTo(-3.5, -11.5); g.lineTo(-9 + leg, -11 + Math.sin(t / 7) * 0.8); g.lineTo(-7.5 + leg, -8.6); g.fill();
   // Kopf
-  g.fillStyle = C.furDark; oval(g, -3.8, -19.6, 1.8, 1.8); oval(g, 3, -20, 1.6, 1.6);
-  g.fillStyle = C.fur; oval(g, 0, -15.6, 6.4, 5.4);
+  g.fillStyle = coat.dark; oval(g, -3.8, -19.6, 1.8, 1.8); oval(g, 3, -20, 1.6, 1.6);
+  g.fillStyle = coat.fur; oval(g, 0, -15.6, 6.4, 5.4);
   g.fillStyle = C.belly; oval(g, 3.5, -13.7, p.puff ? 4.3 : 3.7, p.puff ? 3.3 : 2.6);
   g.fillStyle = C.ink; oval(g, 5.4, -15.4, 1.3, 1);
   oval(g, 1.5, -16.8, 1, 1.25); g.fillStyle = '#fff'; oval(g, 1.85, -17.2, 0.36, 0.36);
   if (p.puff) { g.fillStyle = C.ink; oval(g, 6.6, -12.8, 0.9, 1); }
   // Arm
-  g.strokeStyle = C.furDark; g.lineWidth = 2.2; g.lineCap = 'round'; g.beginPath(); g.moveTo(0, -8.8); g.lineTo(p.puff ? 5 : 2.6, p.puff ? -9.6 : -5.6 + leg); g.stroke();
+  g.strokeStyle = coat.dark; g.lineWidth = 2.2; g.lineCap = 'round'; g.beginPath(); g.moveTo(0, -8.8); g.lineTo(p.puff ? 5 : 2.6, p.puff ? -9.6 : -5.6 + leg); g.stroke();
   g.restore();
 }
+
+/** Kleines Schild über dem eigenen Otter, damit man sich zu zweit gleich findet. */
+export function tag(g, p, s, color) { word(g, s, p.x, p.y - 35, 11, '#fff'); g.fillStyle = color; g.beginPath(); g.moveTo(p.x - 4, p.y - 32); g.lineTo(p.x + 4, p.y - 32); g.lineTo(p.x, p.y - 27); g.fill(); }
 
 /* Gesicht, gemeinsam für alle Wesen; Augen sitzen um (x, y) */
 export function face(g, e, x, y) {

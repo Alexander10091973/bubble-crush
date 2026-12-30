@@ -1,10 +1,10 @@
-// Unterbrochene Partie: Es gibt genau einen Spielstand. Wer alle Herzen verliert oder gewinnt, beginnt neu,
+// Unterbrochene Partie: Es gibt einen Spielstand allein und einen zu zweit (beim Gastgeber). Wer alle Herzen verliert oder gewinnt, beginnt neu,
 // wahlweise am Anfang jeder Welt, die er schon erreicht hat (Startpunkte: Raum 1, 11, 21, 31, 41).
 import { newGame, VERSION } from './game.js';
 import { ROOMS, PER_WORLD } from './level.js';
 import { APP_VERSION } from './install.js';
 
-const KEY = 'bubble-crush.game', WORLD = 'bubble-crush.world';
+const KEY = 'bubble-crush.game', PAIR = 'bubble-crush.duo', WORLD = 'bubble-crush.world';
 
 /** Höchste erreichte Welt, 0 = nur die erste. */
 export function reachedWorld() {
@@ -19,18 +19,20 @@ export function reach(room) {
 
 /** Partie sichern; eine beendete Partie löscht den Spielstand. */
 export function keepGame(g) {
+  const key = g.mate ? PAIR : KEY;
   try {
-    if (g.phase === 'over' || g.phase === 'won') localStorage.removeItem(KEY);
-    else localStorage.setItem(KEY, JSON.stringify({ app: APP_VERSION, game: { ...g, events: [] } }));
+    if (g.phase === 'over' || g.phase === 'won') localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify({ app: APP_VERSION, game: { ...g, events: [] } }));
   } catch { /* kein Speicher: dann eben ohne Spielstand */ }
 }
 
 /** Gesicherte Partie oder null. Nach einem Update können Räume anders aussehen, dann beginnt der laufende Raum neu. */
-export function keptGame() {
+export function keptGame(pair = false) {
   try {
-    const { app, game: g } = JSON.parse(localStorage.getItem(KEY));
-    if (!ROOMS[g.room] || !(g.player.hearts > 0) || g.phase === 'over' || g.phase === 'won') return null;
+    const { app, game: g } = JSON.parse(localStorage.getItem(pair ? PAIR : KEY));
+    if (!ROOMS[g.room] || !(g.player.hearts > 0 || g.mate?.hearts > 0) || g.phase === 'over' || g.phase === 'won') return null;
+    if (g.mate) g.mate.gone = false;
     if (app === APP_VERSION && g.v === VERSION) return g;
-    return newGame(Date.now(), { ...g.entry, hearts: g.player.hearts, held: g.held || g.entry.held, god: false });
+    return newGame(Date.now(), { ...g.entry, hearts: g.player.hearts, mate: g.mate?.hearts, held: g.held || g.entry.held, god: false });
   } catch { return null; }
 }

@@ -12,6 +12,8 @@ import { setMusic, tempo } from './music.js';
 import { keepGame, keptGame, reach, reachedWorld } from './save.js';
 import * as online from './online.js';
 import { LANGS, current, num, pickLang, setLang, t, translatePage } from './lang.js';
+import { createHost, createGuest } from './duo.js';
+import { createLink, canLink, cleanCode, CODE_LENGTH } from './link.js';
 import { platform, findUpdate, apkUrl, APP_VERSION } from './install.js';
 
 const $ = (id) => document.getElementById(id);
@@ -25,6 +27,11 @@ setLang(pickLang(store.lang, navigator.language)); translatePage(document);
 const demo = () => { const g = newGame(Date.now(), { room: Math.floor(Math.random() * 9) }); g.player.hearts = 99; return g; };
 let game = demo(), mode = 'title', device = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys';
 let view = { s: 1, x: 0, y: 0, dpr: 1 }, room = null, sparks = art.createSparks(), pads = null, back = 'title', endWait = 0, painted = null, slide = null; // slide: laufender Raumwechsel
+/* Zu zweit: net = { host, link, side, running, pick }; side gleicht die Geräte ab (duo.js). Der Gastgeber steuert game.player, der Gast game.mate. */
+let net = null;
+const me = () => (net && !net.host && game.mate) || game.player;
+const otters = () => (game.mate ? [game.player, game.mate] : [game.player]);
+const eased = (p, i) => { const e = !net?.host && net?.side?.ease[i]; return e ? { ...p, x: p.x + e.x, y: p.y + e.y } : p; };
 const CROP = 9; // so viel der Seitenwände bleibt unsichtbar, dafür ist auf dem Handy alles größer
 
 const input = createInput({
@@ -56,6 +63,7 @@ for (const kind of CHOICES) {
   b.append(cv, name, text);
   b.onclick = () => {
     if (mode !== 'pick' || performance.now() - pickAt < 600) return; // der Daumen war noch beim Spielen
+    if (net) { net.pick = kind; return; } // gilt, sobald der Gastgeber es bestätigt
     step(game, { ...NO_INPUT, pick: kind });
     setMode('play'); game.events.forEach(react); autosave();
   };
@@ -149,6 +157,7 @@ function controls() {
   art.drawPads(ctx, pads, input.shown(), [t('Pusten'), t('Springen')]);
 }
 
+const you = () => t('Du'); // in draw() heißt t die Zeit
 function draw() {
   const { s, x, y, dpr } = view, t = game.tick;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -158,11 +167,15 @@ function draw() {
   ctx.setTransform(dpr * s, 0, 0, dpr * s, x * dpr, y * dpr);
   ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
   if (slide) { // alter Raum wandert nach oben hinaus, der neue rückt nach, der Otter schwebt in einer Blase mit
-    const q = slide.t / SLIDE, k = q * q * (3 - 2 * q), p = game.player, x1 = slide.x + (p.x - slide.x) * k, y1 = slide.y + (p.y - slide.y) * k - Math.sin(q * Math.PI) * 30;
+    const q = slide.t / SLIDE, k = q * q * (3 - 2 * q), rise = Math.sin(q * Math.PI) * 30;
     ctx.drawImage(slide.old, 0, -H * k, W, H);
     ctx.drawImage(room, 0, H * (1 - k), W, H);
-    art.otter(ctx, { ...p, x: x1, y: y1, vy: 0, safe: 0, ground: false }, slide.t);
-    art.film(ctx, x1, y1 - 14, 23, slide.t, false, 1);
+    otters().forEach((p, i) => {
+      if (p.gone) return;
+      const from = slide.at[i] ?? p, x1 = from.x + (p.x - from.x) * k, y1 = from.y + (p.y - from.y) * k - rise;
+      art.otter(ctx, { ...p, x: x1, y: y1, vy: 0, safe: 0, ground: false }, slide.t, art.COATS[i]);
+      art.film(ctx, x1, y1 - 14, 23, slide.t, false, 1);
+    });
     ctx.restore();
     return;
   }
@@ -175,7 +188,12 @@ function draw() {
   for (const b of game.bosses) bossArt.drawBoss(ctx, b, t, !!game.powers.frost);
   for (const q of game.balls ?? []) art.drawBall(ctx, q, t);
   for (const d of game.drops) art.drawDrop(ctx, d);
-  art.otter(ctx, game.player, t); if (game.player.fire) art.drawFires(ctx, game.player, t, fireLine(game));
+  otters().forEach((q, i) => {
+    if (game.mate && (q.gone || q.hearts <= 0)) return;
+    const p = eased(q, i);
+    art.otter(ctx, p, t, art.COATS[i]); if (p.fire) art.drawFires(ctx, p, t, fireLine(game, p));
+    if (net && q === me() && game.time < 150) art.tag(ctx, p, you(), art.COATS[i].scarf);
+  });
   for (const b of game.bubbles) art.drawBubble(ctx, b, t);
   for (const q of game.shots) art.drawShot(ctx, q, t);
   bossArt.drawAttacks(ctx, game, t);
@@ -188,14 +206,17 @@ function draw() {
 }
 
 /* ---- Anzeige ---- */
-const HEART = (on) => `<svg viewBox="0 0 24 24"><path d="M12 21C5 15.500 2 12 2 8.200A5.200 5.200 0 0 1 12 6a5.200 5.200 0 0 1 10 2.200C22 12 19 15.500 12 21Z" fill="${on ? '#ff3d64' : '#2b164566'}" stroke="#fff6df" stroke-width="2"/></svg>`;
+const HEART = (on, color = '#ff3d64') => `<svg viewBox="0 0 24 24"><path d="M12 21C5 15.500 2 12 2 8.200A5.200 5.200 0 0 1 12 6a5.200 5.200 0 0 1 10 2.200C22 12 19 15.500 12 21Z" fill="${on ? color : '#2b164566'}" stroke="#fff6df" stroke-width="2"/></svg>`;
 let shown = '', design = false; // design: Räume testen, ohne Fortschritt und Rekord zu ändern
 function hud() {
-  const key = `${game.player.hearts}|${game.score}|${game.room}|${game.bonus}|${game.lives}|${design}`;
+  const { hearts } = me(), pal = game.mate && (me() === game.mate ? game.player : game.mate);
+  const key = `${hearts}|${pal?.hearts}|${pal?.gone}|${game.score}|${game.room}|${game.bonus}|${game.lives}|${design}`;
   if (key === shown) return;
   shown = key;
-  $('hearts').innerHTML = Array.from({ length: Math.max(HEARTS, game.player.hearts) }, (_, i) => HEART(i < game.player.hearts)).join('');
-  $('hearts').ariaLabel = t('{0} Herzen', game.player.hearts);
+  $('hearts').innerHTML = Array.from({ length: Math.max(HEARTS, hearts) }, (_, i) => HEART(i < hearts)).join('');
+  $('hearts').ariaLabel = t('{0} Herzen', hearts);
+  $('pal').hidden = !pal || !!pal.gone; $('hud').toggleAttribute('data-duo', !$('pal').hidden);
+  if (pal) { $('pal').innerHTML = `${HEART(pal.hearts > 0, art.COATS[pal === game.mate ? 1 : 0].scarf)}<span>${pal.hearts}</span>`; $('pal').title = t('Herzen deines Mitspielers'); }
   $('score').textContent = num(game.score);
   $('life').innerHTML = `${HEART(true)}<span>${t('bei {0}', num(lifeAt(game.lives ?? 0)))}</span>`;
   $('round').textContent = (design ? `${t('Test:')} ` : '') + (game.bonus ? t('Geheimraum') : t('Raum {0}/{1}', game.room + 1, ROOMS.length));
@@ -218,7 +239,9 @@ function react(ev) {
   if (ev.type === 'hop' && real && store.tips < 3) { store.tips++; save(); sparks.text(ev.x, ev.y - 34, t('Springen halten: weiter hüpfen'), false); }
   if (ev.type === 'item') sparks.text(ev.x, ev.y - 6, `${ev.points}`, false);
   if (ev.type === 'escape') sparks.burst(ev.x, ev.y, 12, 12, ['#ff6f59', '#ffffff']);
-  if (ev.type === 'hurt') { sparks.burst(ev.x, ev.y, 12, 6, ['#ff6f59', '#fff3d9']); if (real) buzz(80); }
+  if (ev.type === 'hurt') { sparks.burst(ev.x, ev.y, 12, 6, ['#ff6f59', '#fff3d9']); if (real && !!ev.mate === (me() === game.mate)) buzz(80); }
+  if (ev.type === 'down') { const mine = !!ev.mate === (me() === game.mate); sparks.burst(ev.x, ev.y, 24, 12, ['#ffffff', '#b9f1ff', '#ffd93b']); sparks.text(W / 2, 92, mine ? t('Du bist raus!') : t('Dein Mitspieler ist raus!'), true, 150); sparks.text(W / 2, 110, mine ? t('Ein Extraherz bringt dich zurück') : t('Ein Extraherz bringt ihn zurück'), false, 150); }
+  if (ev.type === 'back') { sparks.text(ev.x, ev.y - 22, t('Wieder da!'), true, 90); sparks.burst(ev.x, ev.y, 20, 12, ['#ffffff', '#6fd8ff', '#ff9be0']); }
   if (ev.type === 'room') {
     sparks = art.createSparks();
     if (real) {
@@ -233,7 +256,7 @@ function react(ev) {
   if (ev.type === 'crack') { sparks.burst(ev.x, ev.y, 12, 8, ['#1fd0c8', '#b4fff4', '#ffd93b']); sparks.text(ev.x, ev.y - 14, t('Knack!'), false); if (real) buzz(25); }
   if (ev.type === 'letter') sparks.text(ev.x, ev.y - 12, ev.letter, true);
   if (ev.type === 'word') { sparks.text(W / 2, 92, 'SAUBER!', true, 110); sparks.text(W / 2, 110, t('Extraherz und {0} Punkte', num(ev.points)), false, 110); }
-  if (ev.type === 'life') { sparks.text(W / 2, 140, t('Extraherz!'), true, 110); sparks.text(W / 2, 156, t('für {0} Punkte', num(ev.points)), false, 110); sparks.burst(game.player.x, game.player.y - 14, 16, 10, ['#ff3d64', '#ffffff', '#ffd93b']); if (real) buzz(60); }
+  if (ev.type === 'life') { sparks.text(W / 2, 140, t('Extraherz!'), true, 110); sparks.text(W / 2, 156, t('für {0} Punkte', num(ev.points)), false, 110); sparks.burst(me().x, me().y - 14, 16, 10, ['#ff3d64', '#ffffff', '#ffd93b']); if (real) buzz(60); }
   if (ev.type === 'rainAll') { sparks.text(W / 2, 92, t('Alles gesammelt!'), true); sparks.text(W / 2, 110, t('{0} extra', num(ev.points)), false); }
   if (ev.type === 'orderStep' && ev.n < game.order.kinds.length) { sparks.text(W / 2, 60, t('Super! Jetzt die nächste Farbe'), false, 110); if (real) buzz(40); }
   if (ev.type === 'orderFail') sparks.text(W / 2, 60, t('Das war die falsche Farbe'), false, 110);
@@ -266,8 +289,8 @@ function titleText() {
 }
 function setMode(m) {
   mode = m;
-  for (const id of ['title', 'pick', 'pause', 'end', 'help', 'design', 'apk', 'top']) $(id).hidden = id !== m;
-  $('hud').hidden = m === 'title'; $('pauseBtn').hidden = m !== 'play';
+  for (const id of ['title', 'pick', 'pause', 'end', 'help', 'design', 'apk', 'top', 'duo']) $(id).hidden = id !== m;
+  $('hud').hidden = m === 'title' || (m === 'duo' && !net?.running); $('pauseBtn').hidden = m !== 'play';
   input.setActive(m === 'play');
   document.activeElement?.blur?.();
   setMusic(store.music && m === 'play');
@@ -275,8 +298,12 @@ function setMode(m) {
   layout();
   shown = ''; hud();
 }
-/** Partie g beginnen oder fortsetzen. */
+/** Partie g beginnen oder fortsetzen. Zu zweit gibt der Gastgeber sie an den Gast weiter. */
 function start(g) {
+  if (net) {
+    net.running = true; net.pick = '';
+    if (net.host) { net.side = createHost(net.link.sync); net.link.say({ type: 'go', g }); } else net.side = createGuest(net.link.sync, g);
+  }
   audio.unlock(); sparks = art.createSparks();
   slide = null; game = g; endWait = 0;
   setMode('play');
@@ -285,10 +312,12 @@ function start(g) {
 }
 /** Laufende Partie sichern, damit man jederzeit aufhören kann. Der Design-Modus lässt den Spielstand in Ruhe. */
 function autosave() { if (mode === 'play' || mode === 'pick' || (mode === 'pause' && back === 'play')) keepNow(); }
-function keepNow() { if (!design) keepGame(game); }
+function keepNow() { if (!design && (!net || net.host)) keepGame(game); }
+/** Neue Partie, zu zweit mit zweitem Otter. */
+const fresh = (from = {}) => newGame(Date.now(), { ...from, pair: !!net });
 const worldStart = () => (game.phase === 'won' ? 0 : game.room - (game.room % PER_WORLD));
 /** Neu am Anfang der Welt, in der es zu Ende ging, ohne Punkte und mit drei Herzen; im Design-Modus wieder im selben Raum. */
-const again = () => start(newGame(Date.now(), design ? (game.phase !== 'won' ? { ...game.entry, god: game.god } : { god: game.god }) : { room: worldStart() }));
+const again = () => start(fresh(design ? (game.phase !== 'won' ? { ...game.entry, god: game.god } : { god: game.god }) : { room: worldStart() }));
 /** Startpunkt wählen: der Anfang jeder erreichten Welt. */
 function openWorlds(note = t('Du beginnst mit drei Herzen und null Punkten.')) {
   $('worldNote').textContent = note;
@@ -297,7 +326,7 @@ function openWorlds(note = t('Du beginnst mit drei Herzen und null Punkten.')) {
     name.textContent = t('Welt {0}: {1}', i + 1, t(title)); at.textContent = t('ab Raum {0}', i * PER_WORLD + 1);
     b.classList.toggle('on', i === reachedWorld());
     b.append(name, at);
-    b.onclick = () => { $('worlds').hidden = true; design = false; start(newGame(Date.now(), { room: i * PER_WORLD })); };
+    b.onclick = () => { $('worlds').hidden = true; design = false; start(fresh({ room: i * PER_WORLD })); };
     return b;
   }));
   $('worlds').hidden = false;
@@ -307,10 +336,13 @@ $('other').onclick = () => openWorlds();
 /** Design-Modus: beliebigen Raum testen. */
 function test(room) { design = true; start(newGame(Date.now(), { room, god: store.god })); }
 const pauseText = () => { $('pause').querySelector('h2').textContent = back === 'title' ? t('Einstellungen') : t('Pause'); $('resume').textContent = back === 'title' ? t('Fertig') : t('Weiter'); };
-function openPause() { $('designBox').hidden = !design || mode === 'title'; back = mode; $('restart').hidden = !design || mode === 'title'; $('leave').hidden = mode === 'title'; $('kept').hidden = design || mode === 'title'; pauseText(); setMode('pause'); autosave(); }
-function resume() { audio.unlock(); setMode(back); }
+function openPause(told) {
+  if (net && told !== true) net.link.say({ type: 'pause' });
+  $('designBox').hidden = !design || mode === 'title'; back = mode; $('restart').hidden = !design || mode === 'title'; $('leave').hidden = mode === 'title'; $('kept').hidden = design || mode === 'title' || (net && !net.host); pauseText(); setMode('pause'); autosave(); }
+function resume(told) { if (net && told !== true) net.link.say({ type: 'resume' }); audio.unlock(); setMode(back); }
 /** Rekord merken und in die Bestenliste schicken, auch wenn jemand mitten im Spiel aufhört. */
 function keepScore() {
+  if (game.mate) return false; // die Bestenliste gehört denen, die allein spielen
   const record = !design && game.score > store.best;
   if (!design && game.score > 0) online.submit(game.score, game.room + 1);
   if (record) { store.best = game.score; save(); }
@@ -327,10 +359,12 @@ function finish() {
   const won = game.phase === 'won', record = keepScore();
   $('endHead').textContent = won ? t('Die Seifenfabrik ist sauber!') : t(cheer());
   $('endText').textContent = `${t('{0} Punkte.', num(game.score))} ` +
-    (`${record ? t('Das ist dein neuer Rekord.') : t('Dein Rekord: {0}.', num(store.best))} `) +
+    (game.mate ? '' : `${record ? t('Das ist dein neuer Rekord.') : t('Dein Rekord: {0}.', num(store.best))} `) +
     (game.best ? t('Vollste Blase: {0}.', game.best) : t('Tipp: Spring in die vollen Blasen.'));
   $('again').textContent = design && !won ? t('Raum {0} nochmal', game.room + 1) : t('Nochmal ab Raum {0}', worldStart() + 1);
-  $('other').hidden = design || !reachedWorld();
+  const guest = net && !net.host;
+  if (guest) $('endText').textContent += ` ${t('Dein Mitspieler startet die nächste Runde.')}`;
+  $('again').hidden = guest; $('other').hidden = design || !reachedWorld() || guest;
   setMode('end');
 }
 $('start').onclick = () => {
@@ -346,7 +380,84 @@ $('fresh').onclick = () => { // erst nachfragen, denn der alte Spielstand geht v
   design = false; start(newGame(Date.now()));
 };
 $('again').onclick = $('restart').onclick = again;
-$('leave').onclick = () => { keepScore(); autosave(); slide = null; game = demo(); setMode('title'); };
+
+/* ---- Zu zweit: eröffnen, beitreten, verlieren, wiederfinden ---- */
+let duoState = 'choose', duoHint = '';
+const DUO = { // welche Teile zu sehen sind und was darüber steht
+  choose: { show: ['duoHost', 'duoJoin'], text: () => t('Jeder spielt auf seinem eigenen Gerät. Einer eröffnet das Spiel, der andere macht mit.') },
+  wait: { show: ['duoCode'], text: () => t('Dein Mitspieler tippt auf Zu zweit, dann auf Mitspielen und gibt diesen Code ein:') },
+  enter: { show: ['duoForm'], text: () => t('Gib den Code ein, der auf dem anderen Gerät steht.') },
+  link: { show: [], text: () => t('Verbinde …') },
+  joined: { show: [], text: () => t('Verbunden! Dein Mitspieler startet gleich das Spiel.') },
+  ready: { show: ['duoGo', 'duoFresh'], text: () => t('Verbunden! Es kann losgehen.') },
+  lost: { show: ['duoAlone'], text: () => (net.host ? t('Die Verbindung ist weg. Dein Mitspieler kann mit dem Code {0} wieder dazukommen.', net.link.code) : t('Die Verbindung ist weg. Ich versuche es weiter …')) },
+  left: { show: ['duoAlone'], text: () => t('Dein Mitspieler hat aufgehört.') },
+};
+function duoText() {
+  const { show, text } = DUO[duoState], kept = keptGame(true);
+  for (const id of ['duoCode', 'duoForm', 'duoHost', 'duoJoin', 'duoGo', 'duoFresh', 'duoAlone']) $(id).hidden = !show.includes(id);
+  if (net && !net.host) $('duoAlone').hidden = true;
+  $('duoFresh').hidden ||= !kept;
+  $('duoGo').textContent = kept ? t('Weiter in Raum {0}', kept.room + 1) : t('Spielen');
+  $('duoClose').textContent = net?.running ? t('Titelbild') : t('Zurück');
+  $('duoNote').textContent = [duoHint && t(duoHint), text()].filter(Boolean).join(' ');
+}
+function showDuo(state, hint = '') { duoState = state; duoHint = hint; if (mode !== 'duo') setMode('duo'); duoText(); }
+/** Verbindung beenden, dem anderen Bescheid sagen. */
+function hangUp() { const { link } = net ?? {}; net = null; link?.say({ type: 'bye' }); link?.close(); }
+function call(host, code) {
+  hangUp();
+  const mine = net = { host, running: false, side: null, pick: '' }, only = (fn) => (...a) => { if (net === mine) fn(...a); };
+  mine.link = createLink({ host, code, on: {
+    code: only((c) => { $('duoCode').textContent = c; }),
+    open: only(() => mine.link.say({ type: 'hello', version: APP_VERSION })),
+    lost: only(() => { if (mode === 'duo' && duoState === 'left') return; if (mine.running) { autosave(); showDuo('lost'); } else showDuo(host ? 'wait' : 'link'); }),
+    problem: only((why) => {
+      if (mine.running) return; // im Spiel wird einfach weiter versucht
+      if (why === 'offline') { showDuo(duoState, 'Keine Verbindung. Bist du online?'); return; }
+      hangUp(); showDuo('enter', 'Zu diesem Code gibt es gerade kein Spiel.');
+    }),
+    say: only(hear),
+    sync: only((m) => mine.side?.receive(m)),
+  } });
+}
+function hear(m) {
+  if (m.type === 'hello') {
+    if (m.version !== APP_VERSION) { hangUp(); game = demo(); showDuo('choose', 'Ihr habt verschiedene Versionen des Spiels. Aktualisiert es auf beiden Geräten.'); return; }
+    if (!net.host) { if (!net.running) showDuo('joined'); return; }
+    if (!net.running || game.phase === 'over' || game.phase === 'won') { net.running = false; showDuo('ready'); return; }
+    // mitten im Spiel zurück: beide kurz geschützt, der andere steht wieder neben einem
+    if (game.mate.gone) Object.assign(game.mate, { gone: false, x: game.player.x, y: game.player.y, vx: 0, vy: 0 });
+    for (const p of otters()) p.safe = Math.max(p.safe, 150);
+    game.events = []; start(game);
+  } else if (m.type === 'go' && !net.host) { design = false; $('worlds').hidden = $('help').hidden = true; start(m.g); }
+  else if (m.type === 'pause' && (mode === 'play' || mode === 'pick')) openPause(true);
+  else if (m.type === 'resume' && mode === 'pause') resume(true);
+  else if (m.type === 'bye') {
+    if (net.running && net.host) { $('worlds').hidden = true; autosave(); showDuo('left'); } else { hangUp(); game = demo(); slide = null; showDuo('choose', 'Dein Mitspieler hat aufgehört.'); }
+  }
+}
+$('openDuo').hidden = !canLink();
+$('openDuo').onclick = () => showDuo('choose');
+$('duoHost').onclick = () => { audio.unlock(); $('duoCode').textContent = '…'; call(true); showDuo('wait'); };
+$('duoJoin').onclick = () => { showDuo('enter'); $('duoIn').focus(); };
+$('duoForm').onsubmit = (e) => {
+  e.preventDefault();
+  const code = cleanCode($('duoIn').value);
+  if (code.length !== CODE_LENGTH) return;
+  audio.unlock(); $('duoIn').blur(); call(false, code); showDuo('link');
+};
+$('duoGo').onclick = () => { design = false; const kept = keptGame(true); if (kept) { for (const p of [kept.player, kept.mate]) p.safe = Math.max(p.safe, 120); kept.events = []; start(kept); } else if (reachedWorld()) openWorlds(); else start(fresh()); };
+$('duoFresh').onclick = () => { if (reachedWorld()) openWorlds(); else { design = false; start(fresh()); } };
+$('duoAlone').onclick = () => { if (game.phase === 'over' || game.phase === 'won') { $('toTitle').onclick(); return; } game.mate.gone = true; if (game.player.hearts <= 0) game.player.hearts = 1; slide = null; setMode('play'); };
+$('duoClose').onclick = () => {
+  const inGame = net?.running, first = duoState === 'choose' || inGame;
+  hangUp(); slide = null;
+  if (inGame) game = demo();
+  if (first) setMode('title'); else showDuo('choose');
+};
+
+$('leave').onclick = () => { keepScore(); autosave(); hangUp(); slide = null; game = demo(); setMode('title'); };
 $('openDesign').onclick = () => {
   if (!$('designList').children.length) ROOMS.forEach((r, i) => { // Vorschaubilder mit allen Wesen
     if (i % PER_WORLD === 0) { const h = document.createElement('h3'); h.textContent = t('Welt {0}: {1}', i / PER_WORLD + 1, t(WORLDS[i / PER_WORLD])); $('designList').append(h); }
@@ -427,10 +538,10 @@ $('leaveTop').onclick = async () => { // zweimal tippen, damit es nicht aus Vers
 };
 reach(Math.max(keptGame()?.room ?? 0, (online.me().room ?? 1) - 1, (store.open ?? 1) - 1)); // wie weit man vor den Startpunkten schon war
 if (online.enabled()) { online.flush(); addEventListener('online', () => online.flush()); }
-$('resume').onclick = resume; $('openSet').onclick = openPause; $('pauseBtn').onclick = openPause;
+$('resume').onclick = () => resume(); $('openSet').onclick = $('pauseBtn').onclick = () => openPause();
 for (const id of ['openHelp', 'pauseHelp']) $(id).onclick = () => { $('help').hidden = false; $('help').scrollTop = 0; };
 $('closeHelp').onclick = () => { $('help').hidden = true; };
-$('toTitle').onclick = () => { slide = null; game = demo(); setMode('title'); };
+$('toTitle').onclick = () => { hangUp(); slide = null; game = demo(); setMode('title'); };
 for (const id of ['spring', 'swap', 'sound', 'music', 'vib']) { $(id).checked = store[id]; $(id).onchange = () => { store[id] = $(id).checked; audio.setSound(store.sound); save(); layout(); }; }
 $('size').value = store.size; $('size').oninput = () => { store.size = +$('size').value; save(); layout(); };
 audio.setSound(store.sound);
@@ -467,6 +578,7 @@ function speak() {
   if (current() === 'ko') document.fonts?.load('20px Jua', '가'); // Schrift holen, bevor der erste Text im Raum steht
   pauseText(); updateText(); shown = ''; hud(); layout();
   if (mode === 'title') titleText();
+  if (mode === 'duo') duoText();
 }
 function choose(l) { store.lang = l; save(); setLang(l); speak(); }
 for (const [l, name] of Object.entries(LANGS)) { const o = new Option(name, l); o.lang = l; $('lang').append(o); }
@@ -481,13 +593,19 @@ addEventListener('pagehide', autosave);
 const STEP = 1000 / 60, SLIDE = 70;
 let last = 0, rest = 0;
 function advance() {
-  const dead = game.phase === 'over' || game.phase === 'won';
+  const guest = net && !net.host && net.side, { phase, choosing } = guest ? net.side.sure : game; // beim Gast gilt, was der Gastgeber bestätigt hat
+  const dead = phase === 'over' || phase === 'won';
   if (dead && mode === 'title') game = demo();
   if (slide) { if (++slide.t >= SLIDE) slide = null; input.read(); return; }
-  if (game.choosing && mode === 'play') { openPick(); return; }
-  const { x, y } = game.player, before = painted;
-  step(game, mode === 'title' ? botInput(game) : dead ? NO_INPUT : { ...input.read(), auto: store.spring });
-  if (game.events.some((e) => e.type === 'room') && roomOf(game) !== before) slide = { t: 0, old: room, x, y };
+  if (choosing && mode === 'play') { openPick(); if (!net) return; }
+  if (net && mode === 'pick' && !choosing) setMode('play');
+  const at = otters().map(({ x, y }) => ({ x, y })), before = painted;
+  if (net?.side && mode !== 'title') {
+    const keys = mode === 'pick' ? { ...NO_INPUT, pick: net.pick } : dead ? NO_INPUT : { ...input.read(), auto: store.spring };
+    net.pick = '';
+    game = net.side.step(...(net.host ? [game, keys] : [keys]));
+  } else step(game, mode === 'title' ? botInput(game) : dead ? NO_INPUT : { ...input.read(), auto: store.spring });
+  if ((guest || game.events.some((e) => e.type === 'room')) && roomOf(game) !== before) slide = { t: 0, old: room, at };
   game.events.forEach(react);
   if (game.events.some((e) => ['room', 'hurt', 'unleash', 'over', 'won'].includes(e.type))) autosave(); // ein verlorenes Herz lässt sich nicht durch Schließen zurückholen
   sparks.step();
@@ -499,7 +617,8 @@ function frame(now) {
   requestAnimationFrame(frame);
   rest = Math.min(rest + (now - last), STEP * 5); last = now;
   input.poll();
-  if (mode === 'play' || mode === 'title') while (rest >= STEP && (mode === 'play' || mode === 'title')) { rest -= STEP; advance(); }
+  const runs = () => mode === 'play' || mode === 'title' || (net && mode === 'pick');
+  if (runs()) while (rest >= STEP && runs()) { rest -= STEP; advance(); }
   else rest = 0;
   draw(); controls(); hud(); powerButton();
 }
@@ -532,6 +651,7 @@ window.gameBack = () => {
   else if (mode === 'pause') resume();
   else if (mode === 'pick') return true; // erst aussuchen
   else if (mode === 'end') $('toTitle').onclick();
+  else if (mode === 'duo') $('duoClose').onclick();
   else return false;
   return true;
 };

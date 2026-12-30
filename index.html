@@ -21,6 +21,7 @@
   <div id="score">0</div>
   <div id="life" title="Nächstes Extraherz"></div>
   <div id="round"></div>
+  <div id="pal" hidden></div>
 </div>
 <button id="pauseBtn" hidden aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
 
@@ -46,7 +47,7 @@
       <li>Leere Blasen sind Trampoline: Halte Springen gedrückt.</li>
     </ol>
     <p id="keys"></p>
-    <div class="row"><button id="start" class="main">Spielen</button><button id="fresh" hidden>Neues Spiel</button><button id="openHelp">Hilfe</button><button class="openTop">Bestenliste</button><button id="openSet">Einstellungen</button><button id="openDesign" hidden>Design-Modus</button><button id="install" hidden>App installieren</button></div>
+    <div class="row"><button id="start" class="main">Spielen</button><button id="fresh" hidden>Neues Spiel</button><button id="openDuo" hidden>Zu zweit</button><button id="openHelp">Hilfe</button><button class="openTop">Bestenliste</button><button id="openSet">Einstellungen</button><button id="openDesign" hidden>Design-Modus</button><button id="install" hidden>App installieren</button></div>
   </div>
 </div>
 <div class="panel" id="pause" hidden>
@@ -101,6 +102,18 @@
     <div class="row"><button id="closeTop" class="main">Zurück</button><button id="rename" hidden>Namen ändern</button><button id="leaveTop" hidden>Eintrag löschen</button></div>
   </div>
 </div>
+<div class="panel" id="duo" hidden>
+  <div class="card">
+    <h2>Zu zweit spielen</h2>
+    <p id="duoNote" role="status"></p>
+    <p id="duoCode" hidden></p>
+    <form id="duoForm" hidden>
+      <label for="duoIn">Code</label>
+      <div class="field"><input id="duoIn" inputmode="numeric" maxlength="5" autocomplete="off" enterkeyhint="go" required><button class="main">Verbinden</button></div>
+    </form>
+    <div class="row"><button id="duoHost" class="main" hidden>Spiel eröffnen</button><button id="duoJoin" class="main" hidden>Mitspielen</button><button id="duoGo" class="main" hidden></button><button id="duoFresh" hidden>Neues Spiel</button><button id="duoAlone" class="main" hidden>Allein weiterspielen</button><button id="duoClose"></button></div>
+  </div>
+</div>
 <div class="panel" id="worlds" hidden>
   <div class="card">
     <h2>Wo startest du?</h2>
@@ -134,6 +147,8 @@
     <p>Weiße Pfeile zeigen die Luftströmung. Sie trägt alle Blasen mit, so sammeln sie sich an einer Stelle.</p>
     <p>Nach 45 Sekunden werden alle Monster wütend, später steigt Schmutzwasser. Ein Treffer beruhigt sie wieder.</p>
     <p>Ein paar Geheimnisse stehen hier nicht. Findest du sie heraus?</p>
+    <h2>Zu zweit</h2>
+    <p>Ihr braucht zwei Geräte mit Internet. Einer tippt auf Zu zweit und eröffnet das Spiel, der andere gibt den Code ein. Jeder hat eigene Herzen, Punkte, Kräfte und Buchstaben gehören euch gemeinsam. Hat einer keine Herzen mehr, bringt ihn ein Extraherz zurück. Sonst ist er im nächsten Raum mit einem Herz wieder dabei.</p>
     <h2>Endgegner</h2>
     <p>Am Ende jeder Welt wartet ein Bosskampf. Schäume den Gegner mit Blasen ein. Ist der Balken voll, steckt er kurz in einer Riesenblase: Spring hinein!</p>
     <p>Ab Raum 20 erscheinen im Bosskampf Feuer zum Einsammeln. Jedes gibt dir drei Schüsse, die von selbst zum Gegner fliegen und viel stärker sind als Blasen. Plattformen halten sie auf. Die gepunktete Linie zeigt dir, ob der Weg frei ist. Ist ein Gegner unsichtbar, fliegt das Feuer nur geradeaus. Beim Drachen ist der ganze Körper gefährlich. Kommst du ihm nahe, schlägt er mit dem Schwanz. Der rote Bogen zeigt vorher, wo.</p>

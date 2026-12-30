@@ -17,7 +17,7 @@ const through = (data, stream) => new Response(new Blob([data]).stream().pipeThr
  *  on: { code(text), open(), lost(), problem('nobody' | 'offline'), say(Nachricht), sync(Nachricht) } */
 export function createLink({ host, code, on }) {
   const token = word(), id = host ? null : `${PREFIX}${word()}`;
-  let ws = null, pc = null, ctl = null, sync = null, peer = '', call = '', heard = 0, live = false, closed = false, dialed = 0, early = [], tries = 0;
+  let ws = null, pc = null, ctl = null, sync = null, peer = '', call = '', heard = 0, live = false, closed = false, dialed = 0, early = [], tries = 0, dials = 0;
   if (host) code ??= newCode();
 
   const post = (type, payload) => { if (ws?.readyState === 1) ws.send(JSON.stringify({ type, payload, dst: peer })); };
@@ -61,7 +61,7 @@ export function createLink({ host, code, on }) {
       } catch (err) { console.warn('Zu zweit:', err); }
     };
     ch.onclose = () => { if (pc === p) drop(); };
-    const ready = () => { if (pc === p && !live && ctl?.readyState === 'open' && sync?.readyState === 'open') { live = true; heard = Date.now(); on.open(); } };
+    const ready = () => { if (pc === p && !live && ctl?.readyState === 'open' && sync?.readyState === 'open') { live = true; dials = 0; heard = Date.now(); on.open(); } };
     ch.onopen = ready; ready();
   }
   async function dial() {
@@ -70,7 +70,7 @@ export function createLink({ host, code, on }) {
     const p = fresh();
     wire(p, p.createDataChannel('ctl')); wire(p, p.createDataChannel('sync', { ordered: false, maxRetransmits: 0 }));
     await p.setLocalDescription(await p.createOffer());
-    if (pc === p) post('OFFER', { sdp: p.localDescription, type: 'data', connectionId: call });
+    if (pc === p) post('OFFER', { sdp: p.localDescription, type: 'data', connectionId: call, label: call, reliable: false, serialization: 'binary' }); // der Server verlangt alle Felder
   }
   async function answer({ sdp, connectionId }) {
     const p = fresh(); call = connectionId;
@@ -84,7 +84,7 @@ export function createLink({ host, code, on }) {
   const timer = setInterval(() => {
     if (++beat % 5 === 0 && ws?.readyState === 1) ws.send('{"type":"HEARTBEAT"}');
     if (live) { if (sync?.readyState === 'open') sync.send(''); if (Date.now() - heard > SILENT) drop(); }
-    else if (!host && ws?.readyState === 1 && Date.now() - dialed > REDIAL) dial();
+    else if (!host && ws?.readyState === 1 && Date.now() - dialed > REDIAL) { if (++dials > 1) on.problem('nobody'); dial(); }
   }, 1000);
   connect();
 

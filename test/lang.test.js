@@ -17,6 +17,7 @@ function german() {
   const page = [...body.matchAll(/>([^<]+)</g)].map((m) => m[1].trim());
   const attrs = [...body.matchAll(/(?:title|aria-label)="([^"]+)"/g)].map((m) => m[1]);
   const calls = [...main.matchAll(/\bt\(('(?:[^'\\]|\\.)*')/g)].map((m) => unquote(m[1]));
+  calls.push(...[...main.matchAll(/showDuo\([^,()]+, ('[^']*')\)/g)].map((m) => unquote(m[1])));
   const cheers = [...main.match(/const CHEERS = (.*);/)[1].matchAll(/'[^']*'|"[^"]*"/g)].map((m) => unquote(m[0]));
   const fire = main.match(/fire: \{ name: ('[^']*'), text: ('[^']*')/).slice(1).map(unquote);
   const tables = [...Object.values(POWERS), ...Object.values(KINDS)].flatMap((p) => [p.name, p.text]);

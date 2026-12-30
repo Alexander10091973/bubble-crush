@@ -10,7 +10,7 @@ Zum Testen aller Räume gibt es einen Design-Modus: siebenmal schnell auf den Ti
 - Tests: `npm test`, darunter ein Bot, der alle Runden spielt
 
 `game.js` Regeln · `bubbles.js` Blasen · `enemies.js` Monster · `boss.js` Endgegner und ihre Angriffe · `physics.js` Bewegung · `level.js` Raumkarten ·
-`powers.js` Werkzeuge · `bot.js` Testspieler · `input.js` Touch, Tastatur, Gamepad · `art.js` und `bossart.js` Grafik · `audio.js` Geräusche · `music.js` Melodie · `save.js` Spielstand · `online.js` Bestenliste · `install.js` App und Updates · `lang.js` Deutsch und Koreanisch · `main.js` Bildschirm und Menüs
+`powers.js` Werkzeuge · `bot.js` Testspieler · `input.js` Touch, Tastatur, Gamepad · `art.js` und `bossart.js` Grafik · `audio.js` Geräusche · `music.js` Melodie · `save.js` Spielstand · `online.js` Bestenliste · `install.js` App und Updates · `lang.js` Deutsch und Koreanisch · `duo.js` Abgleich zu zweit · `link.js` Verbindung per Code · `main.js` Bildschirm und Menüs
 
 Grafik und Geräusche entstehen vollständig im Code. Die Schriften Lilita One, Nunito und (nur mit den benutzten koreanischen Zeichen) Jua liegen in `fonts/` (SIL Open Font License).
 Die Symbole in `icons/` erzeugt `tools/icons.html` aus der Spielgrafik.
@@ -20,6 +20,12 @@ Die Symbole in `icons/` erzeugt `tools/icons.html` aus der Spielgrafik.
 Firebase Realtime Database im kostenlosen Tarif, ohne Anmeldung. Die Adresse steht in `src/online.js` (`DB_URL`) und in der
 `MainActivity.java`; sie ist kein Geheimnis, den Schutz übernehmen die Regeln in `database.rules.json`. Nach einer Änderung dort den Text in
 der Firebase-Konsole unter *Regeln* ersetzen und veröffentlichen. Test der Regeln: siehe `test/online.test.js`.
+
+## Zu zweit
+
+Zwei Geräte verbinden sich über einen fünfstelligen Code. Die Vermittlung übernimmt der öffentliche PeerJS-Server, danach läuft das Spiel direkt
+von Gerät zu Gerät (WebRTC). Der Gastgeber rechnet, der Gast rechnet voraus und wird etwa 20-mal pro Sekunde abgeglichen. `test/duo.test.js`
+spielt das mit verspäteten und verlorenen Nachrichten durch.
 
 ## Android-APK bauen
 
