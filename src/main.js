@@ -28,7 +28,8 @@ const demo = () => { const g = newGame(Date.now(), { room: Math.floor(Math.rando
 let game = demo(), mode = 'title', device = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys';
 let view = { s: 1, x: 0, y: 0, dpr: 1 }, room = null, sparks = art.createSparks(), pads = null, back = 'title', endWait = 0, painted = null, slide = null; // slide: laufender Raumwechsel
 /* Zu zweit: net = { host, link, side, running, pick }; side gleicht die Geräte ab (duo.js). Der Gastgeber steuert game.player, der Gast game.mate. */
-let net = null;
+let net = null, local = false; // local: zu zweit an diesem Gerät, mit Tastatur oder Gamepads
+const setLocal = (v) => { local = v; input.setPair(v); };
 const me = () => (net && !net.host && game.mate) || game.player;
 const otters = () => (game.mate ? [game.player, game.mate] : [game.player]);
 const eased = (p, i) => { const e = !net?.host && net?.side?.ease[i]; return e ? { ...p, x: p.x + e.x, y: p.y + e.y } : p; };
@@ -36,7 +37,7 @@ const CROP = 9; // so viel der Seitenwände bleibt unsichtbar, dafür ist auf de
 
 const input = createInput({
   layer: $('touch'),
-  onDevice(d) { if (d !== device) { device = d; layout(); } },
+  onDevice(d) { if (d !== device) { device = d; layout(); if (mode === 'duo') duoText(); } },
   onMenu(k) { if (mode === 'pick') nav(k === 'jump' ? 0 : k === 'left' ? -1 : 1); },
   onPause() { if (mode === 'play') openPause(); else if (mode === 'pause') resume(); },
 });
@@ -192,6 +193,7 @@ function draw() {
     if (game.mate && (q.gone || q.hearts <= 0)) return;
     const p = eased(q, i);
     art.otter(ctx, p, t, art.COATS[i]); if (p.fire) art.drawFires(ctx, p, t, fireLine(game, p));
+    if (local && mode === 'play' && game.time < 150) art.tag(ctx, p, `${i + 1}`, art.COATS[i].scarf);
     if (net && q === me() && game.time < 150) art.tag(ctx, p, you(), art.COATS[i].scarf);
   });
   for (const b of game.bubbles) art.drawBubble(ctx, b, t);
@@ -216,7 +218,7 @@ function hud() {
   $('hearts').innerHTML = Array.from({ length: Math.max(HEARTS, hearts) }, (_, i) => HEART(i < hearts)).join('');
   $('hearts').ariaLabel = t('{0} Herzen', hearts);
   $('pal').hidden = !pal || !!pal.gone; $('hud').toggleAttribute('data-duo', !$('pal').hidden);
-  if (pal) { $('pal').innerHTML = `${HEART(pal.hearts > 0, art.COATS[pal === game.mate ? 1 : 0].scarf)}<span>${pal.hearts}</span>`; $('pal').title = t('Herzen deines Mitspielers'); }
+  if (pal) { $('pal').innerHTML = `${HEART(pal.hearts > 0, art.COATS[pal === game.mate ? 1 : 0].scarf)}<span>${pal.hearts}</span>`; $('pal').title = local ? t('Herzen von Otter 2') : t('Herzen deines Mitspielers'); }
   $('score').textContent = num(game.score);
   $('life').innerHTML = `${HEART(true)}<span>${t('bei {0}', num(lifeAt(game.lives ?? 0)))}</span>`;
   $('round').textContent = (design ? `${t('Test:')} ` : '') + (game.bonus ? t('Geheimraum') : t('Raum {0}/{1}', game.room + 1, ROOMS.length));
@@ -240,7 +242,7 @@ function react(ev) {
   if (ev.type === 'item') sparks.text(ev.x, ev.y - 6, `${ev.points}`, false);
   if (ev.type === 'escape') sparks.burst(ev.x, ev.y, 12, 12, ['#ff6f59', '#ffffff']);
   if (ev.type === 'hurt') { sparks.burst(ev.x, ev.y, 12, 6, ['#ff6f59', '#fff3d9']); if (real && !!ev.mate === (me() === game.mate)) buzz(80); }
-  if (ev.type === 'down') { const mine = !!ev.mate === (me() === game.mate); sparks.burst(ev.x, ev.y, 24, 12, ['#ffffff', '#b9f1ff', '#ffd93b']); sparks.text(W / 2, 92, mine ? t('Du bist raus!') : t('Dein Mitspieler ist raus!'), true, 150); sparks.text(W / 2, 110, mine ? t('Ein Extraherz bringt dich zurück') : t('Ein Extraherz bringt ihn zurück'), false, 150); }
+  if (ev.type === 'down') { const mine = !!ev.mate === (me() === game.mate); sparks.burst(ev.x, ev.y, 24, 12, ['#ffffff', '#b9f1ff', '#ffd93b']); sparks.text(W / 2, 92, local ? t('Ein Otter ist raus!') : mine ? t('Du bist raus!') : t('Dein Mitspieler ist raus!'), true, 150); sparks.text(W / 2, 110, mine && !local ? t('Ein Extraherz bringt dich zurück') : t('Ein Extraherz bringt ihn zurück'), false, 150); }
   if (ev.type === 'back') { sparks.text(ev.x, ev.y - 22, t('Wieder da!'), true, 90); sparks.burst(ev.x, ev.y, 20, 12, ['#ffffff', '#6fd8ff', '#ff9be0']); }
   if (ev.type === 'room') {
     if (real && !design) reach(game.room); // jede betretene Welt bleibt ein Startpunkt, egal wie man hineinkam
@@ -315,7 +317,7 @@ function start(g) {
 function autosave() { if (mode === 'play' || mode === 'pick' || (mode === 'pause' && back === 'play')) keepNow(); }
 function keepNow() { if (!design && (!net || net.host)) keepGame(game); }
 /** Neue Partie, zu zweit mit zweitem Otter. */
-const fresh = (from = {}) => newGame(Date.now(), { ...from, pair: !!net });
+const fresh = (from = {}) => newGame(Date.now(), { ...from, pair: !!net || local });
 const worldStart = () => (game.phase === 'won' ? 0 : game.room - (game.room % PER_WORLD));
 /** Neu am Anfang der Welt, in der es zu Ende ging, ohne Punkte und mit drei Herzen; im Design-Modus wieder im selben Raum. */
 const again = () => start(fresh(design ? (game.phase !== 'won' ? { ...game.entry, god: game.god } : { god: game.god }) : { room: worldStart() }));
@@ -385,7 +387,8 @@ $('again').onclick = $('restart').onclick = again;
 /* ---- Zu zweit: eröffnen, beitreten, verlieren, wiederfinden ---- */
 let duoState = 'choose', duoHint = '';
 const DUO = { // welche Teile zu sehen sind und was darüber steht
-  choose: { show: ['duoHost', 'duoJoin'], text: () => t('Jeder spielt auf seinem eigenen Gerät. Einer eröffnet das Spiel, der andere macht mit.') },
+  choose: { show: ['duoHost', 'duoJoin', 'duoKeys'], text: () => t('Jeder spielt auf seinem eigenen Gerät. Einer eröffnet das Spiel, der andere macht mit.') },
+  keys: { show: ['duoHow', 'duoGo', 'duoFresh'], text: () => t('Ihr sitzt zusammen an einer Tastatur:') },
   wait: { show: ['duoCode'], text: () => t('Dein Mitspieler tippt auf Zu zweit, dann auf Mitspielen und gibt diesen Code ein:') },
   enter: { show: ['duoForm'], text: () => t('Gib den Code ein, der auf dem anderen Gerät steht.') },
   link: { show: [], text: () => t('Verbinde …') },
@@ -396,8 +399,9 @@ const DUO = { // welche Teile zu sehen sind und was darüber steht
 };
 function duoText() {
   const { show, text } = DUO[duoState], kept = keptGame(true);
-  for (const id of ['duoCode', 'duoForm', 'duoHost', 'duoJoin', 'duoGo', 'duoFresh', 'duoAlone']) $(id).hidden = !show.includes(id);
+  for (const id of ['duoCode', 'duoForm', 'duoHost', 'duoJoin', 'duoGo', 'duoFresh', 'duoAlone', 'duoKeys', 'duoHow']) $(id).hidden = !show.includes(id);
   if (net && !net.host) $('duoAlone').hidden = true;
+  if (device === 'touch') $('duoKeys').hidden = true; // ohne Tastatur zu eng
   $('duoFresh').hidden ||= !kept;
   $('duoGo').textContent = kept ? t('Weiter in Raum {0}', kept.room + 1) : t('Spielen');
   $('duoClose').textContent = net?.running ? t('Titelbild') : t('Zurück');
@@ -405,7 +409,7 @@ function duoText() {
 }
 function showDuo(state, hint = '') { duoState = state; duoHint = hint; if (mode !== 'duo') setMode('duo'); duoText(); }
 /** Verbindung beenden, dem anderen Bescheid sagen. */
-function hangUp() { const { link } = net ?? {}; net = null; link?.say({ type: 'bye' }); link?.close(); }
+function hangUp() { setLocal(false); const { link } = net ?? {}; net = null; link?.say({ type: 'bye' }); link?.close(); }
 function call(host, code) {
   hangUp();
   const mine = net = { host, running: false, side: null, pick: '' }, only = (fn) => (...a) => { if (net === mine) fn(...a); };
@@ -441,6 +445,7 @@ function hear(m) {
 $('openDuo').hidden = !canLink();
 $('openDuo').onclick = () => showDuo('choose');
 $('duoHost').onclick = () => { audio.unlock(); $('duoCode').textContent = '…'; call(true); showDuo('wait'); };
+$('duoKeys').onclick = () => { hangUp(); setLocal(true); showDuo('keys'); $('duoGo').focus(); };
 $('duoJoin').onclick = () => { showDuo('enter'); $('duoIn').focus(); };
 $('duoForm').onsubmit = (e) => {
   e.preventDefault();
@@ -597,7 +602,7 @@ function advance() {
   const guest = net && !net.host && net.side, { phase, choosing } = guest ? net.side.sure : game; // beim Gast gilt, was der Gastgeber bestätigt hat
   const dead = phase === 'over' || phase === 'won';
   if (dead && mode === 'title') game = demo();
-  if (slide) { if (++slide.t >= SLIDE) slide = null; input.read(); return; }
+  if (slide) { if (++slide.t >= SLIDE) slide = null; input.read(); input.read2(); return; }
   if (choosing && mode === 'play') { openPick(); if (!net) return; }
   if (net && mode === 'pick' && !choosing) setMode('play');
   const at = otters().map(({ x, y }) => ({ x, y })), before = painted;
@@ -605,7 +610,7 @@ function advance() {
     const keys = mode === 'pick' ? { ...NO_INPUT, pick: net.pick } : dead ? NO_INPUT : { ...input.read(), auto: store.spring };
     net.pick = '';
     game = net.side.step(...(net.host ? [game, keys] : [keys]));
-  } else step(game, mode === 'title' ? botInput(game) : dead ? NO_INPUT : { ...input.read(), auto: store.spring });
+  } else step(game, mode === 'title' ? botInput(game) : dead ? NO_INPUT : { ...input.read(), auto: store.spring }, local && !dead ? { ...input.read2(), auto: store.spring } : NO_INPUT);
   if ((guest || game.events.some((e) => e.type === 'room')) && roomOf(game) !== before) slide = { t: 0, old: room, at };
   game.events.forEach(react);
   if (game.events.some((e) => ['room', 'hurt', 'unleash', 'over', 'won'].includes(e.type))) autosave(); // ein verlorenes Herz lässt sich nicht durch Schließen zurückholen

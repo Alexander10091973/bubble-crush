@@ -107,11 +107,16 @@
     <h2>Zu zweit spielen</h2>
     <p id="duoNote" role="status"></p>
     <p id="duoCode" hidden></p>
+    <ul id="duoHow" hidden>
+      <li><b>Otter 1, rotes Halstuch</b> <span>Laufen: A und D. Springen: W. Pusten: Leertaste oder S. Kraft: E.</span></li>
+      <li><b>Otter 2, blaues Halstuch</b> <span>Laufen: Pfeil links und rechts. Springen: Pfeil hoch. Pusten: Enter oder Pfeil runter. Kraft: Rücktaste.</span></li>
+      <li>Gamepads gehen auch. Ein einzelnes steuert Otter 2.</li>
+    </ul>
     <form id="duoForm" hidden>
       <label for="duoIn">Code</label>
       <div class="field"><input id="duoIn" inputmode="numeric" maxlength="5" autocomplete="off" enterkeyhint="go" required><button class="main">Verbinden</button></div>
     </form>
-    <div class="row"><button id="duoHost" class="main" hidden>Spiel eröffnen</button><button id="duoJoin" class="main" hidden>Mitspielen</button><button id="duoGo" class="main" hidden></button><button id="duoFresh" hidden>Neues Spiel</button><button id="duoAlone" class="main" hidden>Allein weiterspielen</button><button id="duoClose"></button></div>
+    <div class="row"><button id="duoHost" class="main" hidden>Spiel eröffnen</button><button id="duoJoin" class="main" hidden>Mitspielen</button><button id="duoKeys" hidden>An einer Tastatur</button><button id="duoGo" class="main" hidden></button><button id="duoFresh" hidden>Neues Spiel</button><button id="duoAlone" class="main" hidden>Allein weiterspielen</button><button id="duoClose"></button></div>
   </div>
 </div>
 <div class="panel" id="worlds" hidden>
@@ -148,7 +153,7 @@
     <p>Nach 45 Sekunden werden alle Monster wütend, später steigt Schmutzwasser. Ein Treffer beruhigt sie wieder.</p>
     <p>Ein paar Geheimnisse stehen hier nicht. Findest du sie heraus?</p>
     <h2>Zu zweit</h2>
-    <p>Ihr braucht zwei Geräte mit Internet. Einer tippt auf Zu zweit und eröffnet das Spiel, der andere gibt den Code ein. Jeder hat eigene Herzen, Punkte, Kräfte und Buchstaben gehören euch gemeinsam. Hat einer keine Herzen mehr, bringt ihn ein Extraherz zurück. Sonst ist er im nächsten Raum mit einem Herz wieder dabei.</p>
+    <p>Ihr braucht zwei Geräte mit Internet. Einer tippt auf Zu zweit und eröffnet das Spiel, der andere gibt den Code ein. Am PC könnt ihr auch zusammen an einer Tastatur spielen. Jeder hat eigene Herzen, Punkte, Kräfte und Buchstaben gehören euch gemeinsam. Hat einer keine Herzen mehr, bringt ihn ein Extraherz zurück. Sonst ist er im nächsten Raum mit einem Herz wieder dabei.</p>
     <h2>Endgegner</h2>
     <p>Am Ende jeder Welt wartet ein Bosskampf. Schäume den Gegner mit Blasen ein. Ist der Balken voll, steckt er kurz in einer Riesenblase: Spring hinein!</p>
     <p>Ab Raum 20 erscheinen im Bosskampf Feuer zum Einsammeln. Jedes gibt dir drei Schüsse, die von selbst zum Gegner fliegen und viel stärker sind als Blasen. Plattformen halten sie auf. Die gepunktete Linie zeigt dir, ob der Weg frei ist. Ist ein Gegner unsichtbar, fliegt das Feuer nur geradeaus. Beim Drachen ist der ganze Körper gefährlich. Kommst du ihm nahe, schlägt er mit dem Schwanz. Der rote Bogen zeigt vorher, wo.</p>

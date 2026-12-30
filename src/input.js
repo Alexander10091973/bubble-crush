@@ -3,6 +3,12 @@ const KEYS = {
   KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
   KeyW: 'jump', ArrowUp: 'jump', Space: 'blow', Enter: 'blow', KeyE: 'power',
 };
+/** Zu zweit an einer Tastatur: [Spieler, Taste]. Ohne Strg und Umschalt: Strg+W schließt das Fenster, fünfmal Umschalt öffnet unter Windows die Einrastfunktion. */
+export const PAIR_KEYS = {
+  KeyA: [0, 'left'], KeyD: [0, 'right'], KeyW: [0, 'jump'], Space: [0, 'blow'], KeyS: [0, 'blow'], KeyE: [0, 'power'],
+  ArrowLeft: [1, 'left'], ArrowRight: [1, 'right'], ArrowUp: [1, 'jump'], Enter: [1, 'blow'], ArrowDown: [1, 'blow'], NumpadEnter: [1, 'blow'], Numpad0: [1, 'blow'], Backspace: [1, 'power'],
+};
+const EDGE = { jump: false, blow: false, power: false };
 const DEAD = 9, REACH = 40;
 
 /** Welcher Knopf ist getroffen? Jeder zählt bis einschließlich Rand, die Fläche daneben ist neutral ('none').
@@ -61,8 +67,8 @@ export function placeBar({ w, h, portrait, under = 0, side = 0, top = 0, width, 
 }
 
 export function createInput({ layer, onDevice, onPause, onMenu }) {
-  const keys = new Set(), touches = new Map(), edge = { jump: false, blow: false, power: false };
-  let pads = null, swap = false, active = false, shown = null, held = {}, padPause = false;
+  const keys = new Set(), touches = new Map(), edge = { ...EDGE }, edge2 = { ...EDGE }; // edge2, held2: der zweite Spieler am selben Gerät
+  let pads = null, swap = false, active = false, shown = null, held = {}, held2 = {}, padPause = false, pair = false;
 
   const show = () => {
     const s = [...touches.values()].find((t) => t.role === 'stick');
@@ -76,7 +82,7 @@ export function createInput({ layer, onDevice, onPause, onMenu }) {
     }
     shown = { stick: { x, y, dx: s ? Math.max(-REACH, Math.min(REACH, s.x - s.ox)) * 0.7 : 0 }, jump: on('jump'), blow: on('blow') };
   };
-  const clear = () => { keys.clear(); touches.clear(); edge.jump = edge.blow = edge.power = false; held = {}; show(); };
+  const clear = () => { keys.clear(); touches.clear(); Object.assign(edge, EDGE); Object.assign(edge2, EDGE); held = {}; held2 = {}; show(); };
 
   layer.addEventListener('pointerdown', (e) => {
     if (!active || !pads || e.pointerType === 'mouse') return;
@@ -111,30 +117,32 @@ export function createInput({ layer, onDevice, onPause, onMenu }) {
 
   addEventListener('keydown', (e) => {
     if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) onPause(); return; }
-    const a = KEYS[e.code];
+    const [who, a] = pair ? PAIR_KEYS[e.code] ?? [] : [0, KEYS[e.code]];
     if (!a || !active || e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
     if (e.repeat) return;
     onDevice('keys');
     keys.add(e.code);
-    if (a in edge) edge[a] = true;
+    if (a in edge) (who ? edge2 : edge)[a] = true;
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', clear);
 
+  /** Alle Gamepads zusammen; zu zweit getrennt: ein einzelnes gehört dem zweiten Spieler. */
   function gamepad() {
-    const out = { left: false, right: false, jump: false, blow: false, power: false };
-    let pause = false, list = [];
+    const none = { left: false, right: false, jump: false, blow: false, power: false }, both = [none, { ...none }];
+    let pause = false, list = [], n = 0;
     try { list = navigator.getGamepads?.() ?? []; } catch { /* im Rahmen gesperrt */ }
+    list = [...list].filter(Boolean);
     for (const p of list) {
-      if (!p) continue;
+      const out = both[pair && (list.length === 1 || n++ % 2) ? 1 : 0];
       const b = (i) => !!p.buttons[i]?.pressed;
       out.left ||= p.axes[0] < -0.35 || b(14); out.right ||= p.axes[0] > 0.35 || b(15);
       out.jump ||= b(0); out.blow ||= b(2) || b(1); out.power ||= b(3); pause ||= b(9);
     }
     if (pause && !padPause) onPause();
     padPause = pause;
-    return out;
+    return both;
   }
 
   return {
@@ -143,26 +151,36 @@ export function createInput({ layer, onDevice, onPause, onMenu }) {
     shown: () => shown,
     /** Der Kraftknopf wurde mit der Maus gedrückt. */
     power() { if (active) edge.power = true; },
+    /** Zwei Spieler an diesem Gerät. */
+    setPair(v) { pair = v; clear(); },
     setActive(v) { active = v; clear(); },
     setPads(p, swapped) { pads = p; swap = swapped; show(); },
     /** Einmal pro Bild abfragen, auch in Menüs (Start-Taste am Gamepad). */
     poll() {
-      const g = gamepad();
-      if (!active) { for (const k of ['left', 'right', 'jump']) if (g[k] && held[k] === false) onMenu(k); held = g; return; }
+      const [g, g2] = gamepad();
+      if (!active) { for (const k of ['left', 'right', 'jump']) if ((g[k] && held[k] === false) || (g2[k] && held2[k] === false)) onMenu(k); held = g; held2 = g2; return; }
       for (const k of ['jump', 'blow', 'power']) if (g[k] && !held[k]) { edge[k] = true; onDevice('keys'); }
-      held = g;
+      for (const k of ['jump', 'blow', 'power']) if (g2[k] && !held2[k]) { edge2[k] = true; onDevice('keys'); }
+      held = g; held2 = g2;
     },
     /** Aktueller Stand; ein kurzer Druck geht bis zur nächsten Abfrage nicht verloren. */
     read() {
       const out = { left: !!held.left, right: !!held.right, jump: !!held.jump, blow: !!held.blow, jumpEdge: edge.jump, blowEdge: edge.blow, powerEdge: edge.power };
-      for (const c of keys) out[KEYS[c]] = true;
+      for (const c of keys) if (!pair) out[KEYS[c]] = true; else if (!PAIR_KEYS[c]?.[0]) out[PAIR_KEYS[c]?.[1]] = true;
       for (const t of touches.values()) {
         if (t.role in edge) out[t.role] = true;
         else if (t.role !== 'stick') continue;
         else if (t.x - t.ox > DEAD) out.right = true;
         else if (t.ox - t.x > DEAD) out.left = true;
       }
-      edge.jump = edge.blow = edge.power = false;
+      Object.assign(edge, EDGE);
+      return out;
+    },
+    /** Dasselbe für den zweiten Spieler. */
+    read2() {
+      const out = { left: !!held2.left, right: !!held2.right, jump: !!held2.jump, blow: !!held2.blow, jumpEdge: edge2.jump, blowEdge: edge2.blow, powerEdge: edge2.power };
+      for (const c of keys) if (PAIR_KEYS[c]?.[0]) out[PAIR_KEYS[c][1]] = true;
+      Object.assign(edge2, EDGE);
       return out;
     },
   };
